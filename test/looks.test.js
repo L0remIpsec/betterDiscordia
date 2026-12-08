@@ -1,0 +1,229 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { LOOKS, LOOK_IDS, SEASON_LOOKS, lookById } from '../src/data/looks.js';
+import { resolveLook, isFeast, nextLook } from '../src/core/looks.js';
+import { themeCss, expandSelector, expandCss, splitSelectors, VAR_MAP } from '../src/ui/theme.js';
+import { toErisian } from '../src/core/ddate.js';
+import { translate, OUTPUTS } from '../src/core/lexicon.js';
+import { EXACT, PATTERNS } from '../src/data/lexicon.js';
+import { createTongue } from '../src/bd/tongue.js';
+
+// ---- colour maths for the contrast checks (WCAG 2.x) ----
+const rgb = (c) => {
+  const h = /^#([0-9a-f]{6})$/i.exec(c);
+  if (h) return [0, 2, 4].map((i) => parseInt(h[1].slice(i, i + 2), 16));
+  const m = /^rgba?\(([^)]+)\)$/.exec(c);
+  return m.slice(1)[0].split(',').slice(0, 3).map(Number);
+};
+const lum = (c) => {
+  const [r, g, b] = rgb(c).map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+
+test('every Look is complete', () => {
+  assert.deepEqual(SEASON_LOOKS, ['chaos', 'discord', 'confusion', 'bureaucracy', 'aftermath']);
+  assert.equal(LOOKS.length, 6);
+  const needed = new Set(Object.values(VAR_MAP));
+  for (const l of LOOKS) {
+    for (const k of needed) assert.ok(l.palette[k], `${l.id} palette.${k}`);
+    assert.ok(['dark', 'light'].includes(l.palette.scheme));
+    assert.ok(l.fonts.display && l.fonts.code, `${l.id} fonts`);
+    assert.ok(l.name && l.apostle && l.motto, `${l.id} words`);
+  }
+});
+
+test('every Look stays readable (WCAG contrast)', () => {
+  for (const l of LOOKS) {
+    const p = l.palette;
+    for (const bg of ['chat', 'base', 'raised', 'float', 'input']) {
+      assert.ok(contrast(p.text, p[bg]) >= 7, `${l.id}: text on ${bg} is ${contrast(p.text, p[bg]).toFixed(1)}:1`);
+      assert.ok(contrast(p.muted, p[bg]) >= 4.5, `${l.id}: muted on ${bg} is ${contrast(p.muted, p[bg]).toFixed(1)}:1`);
+    }
+    assert.ok(contrast(p.strong, p.chat) >= 4.5, `${l.id}: headers`);
+    assert.ok(contrast(p.link, p.chat) >= 4.5, `${l.id}: links ${contrast(p.link, p.chat).toFixed(1)}:1`);
+    assert.ok(contrast('#ffffff', p.brand) >= 4.5, `${l.id}: Discord's white text on brand buttons ${contrast('#ffffff', p.brand).toFixed(1)}:1`);
+  }
+});
+
+test('theme CSS expands every token and has no stray braces', () => {
+  for (const l of LOOKS) {
+    for (const feast of [false, true]) {
+      const css = themeCss(l, { feast });
+      assert.doesNotMatch(css.replace(/\{[^{}]*\}/g, ''), /[{}⟦⟧]/, `${l.id}: leftover token`);
+      assert.match(css, /--background-primary: #|--background-primary: rgba/);
+      assert.equal((css.match(/\{/g) ?? []).length, (css.match(/\}/g) ?? []).length, `${l.id}: balanced`);
+    }
+    assert.doesNotMatch(themeCss(l, { ornaments: false }), /nav\[class\*="guilds"\]/, 'ornaments off');
+    assert.doesNotMatch(themeCss(l, { fonts: false }), /--font-display/, 'fonts off');
+  }
+  // and the CSS parses in a real CSS engine
+  const dom = new JSDOM('<!doctype html><style id="s"></style>');
+  for (const l of LOOKS) {
+    dom.window.document.getElementById('s').textContent = themeCss(l, { feast: true });
+    assert.ok(dom.window.document.getElementById('s').sheet.cssRules.length > 10, `${l.id} parses`);
+  }
+  dom.window.close();
+});
+
+test('selector expansion', () => {
+  assert.deepEqual(splitSelectors('a, b:is(c, d), e'), ['a', 'b:is(c, d)', 'e']);
+  assert.deepEqual(expandSelector('{a} x {b}', { a: 'p, q', b: 'r' }), ['p x r', 'q x r']);
+  assert.throws(() => expandSelector('{nope}', {}), /Unknown theme token/);
+  assert.equal(expandCss('{a}:hover, z { color: red }', { a: 'p, q' }), 'p:hover,\nq:hover,\nz { color: red }');
+});
+
+test('which Look, when', () => {
+  const day = (iso) => toErisian({ year: +iso.slice(0, 4), month: +iso.slice(5, 7), day: +iso.slice(8, 10) });
+  assert.equal(resolveLook({ today: day('2026-01-01') }), 'chaos');
+  assert.equal(resolveLook({ today: day('2026-03-15') }), 'discord'); // Discord 1 is March 15
+  assert.equal(resolveLook({ today: day('2026-05-27') }), 'confusion');
+  assert.equal(resolveLook({ today: day('2026-08-08') }), 'bureaucracy');
+  assert.equal(resolveLook({ today: day('2026-11-15') }), 'aftermath');
+  assert.equal(resolveLook({ today: day('2028-02-29') }), 'tibs', "St. Tib's Day is outside time");
+  assert.equal(resolveLook({ today: day('2026-11-15'), tibs: true }), 'tibs', 'the Apple can make any day St. Tib\'s');
+  assert.equal(resolveLook({ mode: 'bureaucracy', today: day('2028-02-29') }), 'bureaucracy', '"Always" means always');
+  // weekday: Sweetmorn → Chaos ... Setting Orange → Aftermath
+  for (let d = 1; d <= 10; d++) {
+    const t = day(`2026-01-${String(d).padStart(2, '0')}`);
+    assert.equal(resolveLook({ mode: 'weekday', today: t }), SEASON_LOOKS[t.weekdayIndex]);
+  }
+  // start: fixed per seed, always one of the five, and the five all turn up
+  const seen = new Set();
+  for (let i = 0; i < 200; i++) {
+    const a = resolveLook({ mode: 'start', today: day('2026-11-15'), startSeed: i });
+    assert.equal(a, resolveLook({ mode: 'start', today: day('2026-11-15'), startSeed: i }));
+    assert.ok(SEASON_LOOKS.includes(a));
+    seen.add(a);
+  }
+  assert.equal(seen.size, 5);
+  // preview wins until it runs out
+  const preview = { id: 'confusion', until: 1000 };
+  assert.equal(resolveLook({ today: day('2026-11-15'), preview, now: 999 }), 'confusion');
+  assert.equal(resolveLook({ today: day('2026-11-15'), preview, now: 1000 }), 'aftermath');
+  assert.equal(resolveLook({ mode: 'nonsense', today: day('2026-11-15') }), 'aftermath', 'unknown mode falls back to the season');
+  assert.equal(nextLook('aftermath'), 'tibs');
+  assert.equal(nextLook('tibs'), 'chaos');
+  assert.ok(LOOK_IDS.every((id) => lookById(id)));
+});
+
+test('feasts are the Apostle and Flux holydays', () => {
+  const day = (y, m, d) => toErisian({ year: y, month: m, day: d });
+  assert.equal(isFeast(day(2026, 1, 5)), true, 'Mungday');
+  assert.equal(isFeast(day(2026, 2, 19)), true, 'Chaoflux');
+  assert.equal(isFeast(day(2026, 10, 24)), true, 'Maladay');
+  assert.equal(isFeast(day(2026, 1, 6)), false);
+  assert.equal(isFeast(day(2028, 2, 29)), false, "St. Tib's is no feast; nothing counts");
+});
+
+test('the Erisian tongue: words', () => {
+  assert.equal(translate('Direct Messages'), 'Private Revelations');
+  assert.equal(translate('  Mute '), '  Hush ', 'whitespace kept');
+  assert.equal(translate('Message #general'), 'Commit an act of Discord in #general');
+  assert.equal(translate('Online — 23'), 'Eristic — 23');
+  assert.equal(translate('1 new message since 4:00 PM'), '1 new scripture since 4:00 PM');
+  assert.equal(translate('5 new messages'), '5 new scriptures');
+  assert.equal(translate('mute'), null, 'case matters: only Discord’s own labels');
+  assert.equal(translate('Hush'), null, 'already Erisian');
+  assert.equal(translate('hello world'), null);
+  assert.equal(translate(''), null);
+  assert.equal(translate('x'.repeat(81)), null);
+  // Nothing translates twice
+  for (const out of OUTPUTS) assert.equal(translate(out), null, `"${out}" would be translated again`);
+  for (const [k] of Object.entries(EXACT)) {
+    const once = translate(k);
+    assert.equal(translate(once), null, `"${k}" → "${once}" → again`);
+  }
+  for (const [re] of PATTERNS) assert.ok(re.source.startsWith('^') && re.source.endsWith('$'), `${re} is anchored`);
+});
+
+test('the Erisian tongue keeps Discord’s word on anything that matters', () => {
+  const serious = ['Delete Message', 'Delete', 'Block', 'Unblock', 'Report Message', 'Report', 'Log Out', 'Leave Server', 'Billing', 'Billing Settings',
+    'Subscriptions', 'Nitro', 'Remove Friend', 'Disconnect', 'Privacy & Safety', 'Switch Accounts', 'Do Not Disturb', 'Invisible', 'Idle',
+    'Reset', 'Remove', 'Send a gift', 'Streamer Mode', 'Shop', 'Blocked', 'Copy Text'];
+  for (const k of serious) {
+    const word = k.replace(/ Message$/, '');
+    assert.ok(EXACT[k], `${k} is in the dictionary`);
+    assert.ok(EXACT[k].includes(`(${k})`) || EXACT[k].includes(`(${word})`), `"${k}" → "${EXACT[k]}" must keep the original in brackets`);
+  }
+  for (const k of ['Accessibility', 'Family Center']) assert.equal(EXACT[k], undefined, `${k} stays plain`);
+});
+
+test('the Erisian tongue: DOM', () => {
+  const dom = new JSDOM(`<!doctype html><body>
+    <nav aria-label="Servers sidebar"><div data-list-item-id="guildsnav___home" aria-label="Direct Messages"><span>Direct Messages</span></div></nav>
+    <div class="sidebar_x"><div class="name_y">Friends</div><button aria-label="Mute"><div>Mute</div></button></div>
+    <ol><li id="chat-messages-1-2"><div id="message-content-2">Mute Friends Reply</div><span>Reply</span>
+      <article class="embed_e"><div>Reply</div></article></li></ol>
+    <div contenteditable="true" data-slate-editor="true"><span>Reply</span></div>
+    <input placeholder="Search"><textarea>Mute</textarea><code>Mute</code>
+    <div class="bdd"><span>Mute</span></div>
+    <div id="placeholder">Message #general</div>
+  </body>`);
+  const { document } = dom.window;
+  const wrote = [];
+  const ctx = { doc: document, renderKey: 0, settings: { tongue_aria: false }, wrote: (n) => wrote.push(n) };
+  const t = createTongue();
+  t.scan(document.body, ctx);
+  const q = (s) => document.querySelector(s);
+  assert.equal(q('[data-list-item-id] span').textContent, 'Private Revelations');
+  assert.equal(q('.name_y').textContent, 'Fellow Popes');
+  assert.equal(q('button div').textContent, 'Hush');
+  assert.equal(q('button').getAttribute('aria-label'), 'Mute', 'screen-reader labels stay plain by default');
+  assert.equal(q('li > span').textContent, 'Retort', 'labels in the message list are renamed');
+  assert.equal(q('#message-content-2').textContent, 'Mute Friends Reply', 'message text is never touched');
+  assert.equal(q('article div').textContent, 'Reply', 'embeds are never touched');
+  assert.equal(q('[contenteditable] span').textContent, 'Reply', 'the editor is never touched');
+  assert.equal(q('textarea').value, 'Mute');
+  assert.equal(q('code').textContent, 'Mute');
+  assert.equal(q('.bdd span').textContent, 'Mute', 'our own nodes');
+  assert.equal(q('input').getAttribute('placeholder'), 'Seek', 'placeholders are renamed');
+  assert.equal(q('#placeholder').textContent, 'Commit an act of Discord in #general');
+  assert.ok(wrote.length >= 6, 'every write is reported to the observer guard');
+
+  // A second whole-page scan with the same key does nothing; a subtree from the observer is still handled.
+  const n = t.stats.renamed;
+  t.scan(document.body, ctx);
+  assert.equal(t.stats.renamed, n);
+  const fresh = document.createElement('div');
+  fresh.innerHTML = '<span>Pin Message</span>';
+  document.body.append(fresh);
+  t.scan(fresh, ctx);
+  assert.equal(fresh.textContent, 'Canonize Message');
+  // Discord changes an input's placeholder later: the observer hands over the input itself.
+  q('input').setAttribute('placeholder', 'Search Cabal');
+  t.scan(q('input'), ctx);
+  assert.equal(q('input').getAttribute('placeholder'), 'Seek within Cabal');
+  // A subtree inside message content is refused even if handed over directly.
+  const inside = document.createElement('b');
+  inside.textContent = 'Reply';
+  q('#message-content-2').append(inside);
+  t.scan(inside, ctx);
+  assert.equal(inside.textContent, 'Reply');
+
+  // React changes a label we renamed: the new value gets translated, the record follows.
+  q('.name_y').firstChild.nodeValue = 'Nitro';
+  t.scan(q('.name_y'), ctx);
+  assert.equal(q('.name_y').textContent, 'Five Tons of Flax (Nitro)');
+
+  // Screen-reader labels on, then off again: the plain ones come back.
+  ctx.settings.tongue_aria = true;
+  t.scan(document.body, ctx);
+  assert.equal(q('button').getAttribute('aria-label'), 'Hush');
+  assert.equal(q('nav').getAttribute('aria-label'), 'Cabals sidebar');
+  ctx.settings.tongue_aria = false;
+  t.scan(document.body, ctx);
+  assert.equal(q('button').getAttribute('aria-label'), 'Mute');
+  assert.equal(q('button div').textContent, 'Hush', 'visible labels renamed again after the reset');
+
+  // clear(): everything back, exactly
+  t.clear();
+  assert.equal(q('[data-list-item-id] span').textContent, 'Direct Messages');
+  assert.equal(q('.name_y').textContent, 'Nitro', 'restored to what Discord last wrote');
+  assert.equal(q('li > span').textContent, 'Reply');
+  assert.equal(q('input').getAttribute('placeholder'), 'Search Cabal');
+  assert.equal(fresh.textContent, 'Pin Message');
+  assert.equal(q('#placeholder').textContent, 'Message #general');
+  dom.window.close();
+});

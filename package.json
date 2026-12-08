@@ -1,0 +1,21 @@
+{
+  "name": "betterdiscordia",
+  "version": "0.6.0",
+  "description": "A comprehensive and unnecessary Discordian total conversion for BetterDiscord. Hail Eris.",
+  "type": "module",
+  "license": "Kopyleft (All Rites Reversed)",
+  "scripts": {
+    "test": "node build.mjs --silent && node --test --test-force-exit test/*.test.js",
+    "test:ny": "TZ=America/New_York node --test --test-force-exit test/*.test.js",
+    "test:all-zones": "node build.mjs && for tz in UTC America/New_York Europe/London Australia/Lord_Howe Pacific/Chatham Asia/Kathmandu; do echo \"== $tz\"; TZ=$tz node --test --test-force-exit test/*.test.js || exit 1; done",
+    "build": "node build.mjs",
+    "check": "node build.mjs && node --check dist/betterDiscordia.plugin.js",
+    "soak": "node build.mjs && node --expose-gc test/soak.mjs 30"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.2",
+    "jsdom": "^25.0.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  }
+}

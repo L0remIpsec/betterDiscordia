@@ -1,0 +1,163 @@
+<!doctype html>
+<!--
+  A Discord-shaped page for previewing the Looks: same layout, same kind of hashed class names,
+  and Discord-style colour variables on .theme-dark. tools/preview.py loads the BUILT plugin into it
+  with a fake BdApi and takes a screenshot per Look. Not Discord; just close enough to judge a Look.
+-->
+<html class="theme-dark">
+<head>
+<meta charset="utf-8">
+<title>#general | Cabal of the Golden Apple - Discord</title>
+<style>
+  .theme-dark {
+    --background-primary: #313338; --background-secondary: #2b2d31; --background-secondary-alt: #232428; --background-tertiary: #1e1f22;
+    --background-floating: #111214; --background-modifier-hover: rgba(78, 80, 88, 0.3); --background-modifier-selected: rgba(78, 80, 88, 0.6);
+    --channeltextarea-background: #383a40; --text-normal: #dbdee1; --text-muted: #949ba4; --header-primary: #f2f3f5; --header-secondary: #b5bac1;
+    --channels-default: #949ba4; --interactive-normal: #b5bac1; --interactive-hover: #dbdee1; --interactive-active: #fff; --text-link: #00a8fc;
+    --brand-500: #5865f2; --border-subtle: rgba(255, 255, 255, 0.06);
+    --font-primary: "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif; --font-display: var(--font-primary); --font-code: Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font-family: var(--font-primary); font-size: 16px; color: var(--text-normal); background: var(--background-tertiary); overflow: hidden; }
+  #app-mount { height: 100%; display: flex; }
+  nav.guilds_a1b2 { width: 72px; background: var(--background-tertiary); display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 12px; }
+  .guildIcon_q { width: 48px; height: 48px; border-radius: 50%; background: var(--background-primary); display: flex; align-items: center; justify-content: center;
+    color: var(--header-primary); font-weight: 600; font-size: 15px; position: relative; }
+  .guildIcon_q.sel { border-radius: 16px; background: var(--brand-500); color: #fff; }
+  .numberBadge_ab12 { position: absolute; right: -4px; bottom: -4px; background: #f23f43; color: #fff; border-radius: 8px; font-size: 12px; font-weight: 700; padding: 0 5px; border: 3px solid var(--background-tertiary); }
+  .sep_g { width: 32px; height: 2px; background: var(--background-modifier-hover); }
+  .sidebar_c48ade { width: 240px; background: var(--background-secondary); display: flex; flex-direction: column; }
+  .sidebar_c48ade header.header_h1 { height: 48px; display: flex; align-items: center; padding: 0 16px; box-shadow: 0 1px 0 rgba(0,0,0,.2); }
+  .sidebar_c48ade header h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--header-primary); font-family: var(--font-display); }
+  .scrollerBase_s { flex: 1; overflow: hidden; padding: 8px; }
+  .category_c { color: var(--channels-default); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .02em; padding: 16px 8px 4px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li.containerDefault_c1 { padding: 1px 0; }
+  .link_l { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 4px; color: var(--channels-default); }
+  .link_l.sel { background: var(--background-modifier-selected); color: var(--interactive-active); }
+  .hash_h { opacity: .7; font-size: 20px; line-height: 1; }
+  section.panels_q1 { background: var(--background-secondary-alt); padding: 8px; }
+  .container_q2 { display: flex; align-items: center; gap: 8px; }
+  .avatar_a { width: 32px; height: 32px; border-radius: 50%; background: #f0b232; flex: none; }
+  .panelName_n { font-size: 14px; font-weight: 600; color: var(--header-primary); }
+  .panelStatus_s { font-size: 12px; color: var(--text-muted); }
+  .panelButtons_b { margin-left: auto; display: flex; gap: 4px; }
+  .panelButtons_b button { background: none; border: 0; color: var(--interactive-normal); font: 12px var(--font-primary); padding: 4px; }
+  .chat_f75fb0 { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--background-primary); }
+  section.title_f75fb0 { height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 16px; box-shadow: 0 1px 0 rgba(0,0,0,.2); }
+  section.title_f75fb0 h1 { margin: 0; font-size: 16px; font-weight: 600; color: var(--header-primary); font-family: var(--font-display); }
+  .topic_t { color: var(--text-muted); font-size: 14px; border-left: 1px solid var(--border-subtle); padding-left: 10px; }
+  .toolbar_t { margin-left: auto; display: flex; gap: 14px; color: var(--interactive-normal); font-size: 13px; }
+  .content_c { flex: 1; display: flex; min-height: 0; }
+  main.chatContent_a7d72e { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--background-primary); }
+  .messagesWrapper_m { flex: 1; position: relative; background: var(--background-primary); overflow: hidden; }
+  .scroller_s1 { position: absolute; inset: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; background: var(--background-primary); }
+  ol[data-list-id="chat-messages"] { list-style: none; margin: 0; padding: 0 0 20px; }
+  li[id^="chat-messages-"] { padding: 4px 48px 4px 72px; position: relative; min-height: 44px; }
+  li[id^="chat-messages-"]:hover { background: var(--background-modifier-hover); }
+  .mAvatar_m { position: absolute; left: 16px; top: 6px; width: 40px; height: 40px; border-radius: 50%; }
+  h3.header_m { margin: 0; font-size: 16px; font-weight: 500; display: flex; align-items: baseline; gap: 8px; }
+  .username_u { color: var(--header-primary); font-weight: 600; }
+  .timestamp_t1 { font-size: 12px; color: var(--text-muted); }
+  .markup_c1 { line-height: 1.375; }
+  .markup_c1 a { color: var(--text-link); }
+  .divider_d1 { display: flex; align-items: center; margin: 16px 16px 8px; border-top: 1px solid var(--border-subtle); justify-content: center; height: 0; }
+  .divider_d1 .content_d3 { background: var(--background-primary); color: var(--text-muted); font-size: 12px; font-weight: 600; padding: 2px 4px; margin-top: -1px; }
+  .newPill_n { position: absolute; right: 0; background: #f23f43; color: #fff; font-size: 10px; font-weight: 700; border-radius: 4px 0 0 4px; padding: 0 4px; margin-top: -9px; }
+  article.embed_e1 { margin-top: 4px; border-left: 4px solid var(--brand-500); background: var(--background-secondary); border-radius: 4px; padding: 8px 12px; max-width: 420px; font-size: 14px; }
+  .edited_e { font-size: 10px; color: var(--text-muted); margin-left: 4px; }
+  form.form_f1 { padding: 0 16px 24px; }
+  div.channelTextArea_x1 { background: var(--channeltextarea-background); border-radius: 8px; display: flex; align-items: center; padding: 0 16px; height: 44px; gap: 12px; }
+  .placeholder_p1 { color: var(--text-muted); flex: 1; }
+  .buttons_f2 { display: flex; gap: 10px; color: var(--interactive-normal); font-size: 13px; }
+  .buttons_f2 button { background: none; border: 0; color: inherit; font: inherit; }
+  .typing_y1 { height: 24px; font-size: 13px; color: var(--text-normal); padding: 0 16px; margin-top: -24px; }
+  aside.membersWrap_m1 { width: 240px; background: var(--background-secondary); padding: 16px 8px; }
+  .membersGroup_g { color: var(--channels-default); font-size: 12px; font-weight: 600; text-transform: uppercase; padding: 8px; }
+  .member_m1 { display: flex; align-items: center; gap: 10px; padding: 5px 8px; color: var(--channels-default); }
+  .member_m1 .dot_d { width: 32px; height: 32px; border-radius: 50%; }
+  [role="menu"] { position: absolute; left: 520px; top: 260px; width: 210px; background: var(--background-floating); border-radius: 4px; padding: 6px 8px; font-size: 14px; box-shadow: 0 8px 16px rgba(0,0,0,.24); }
+  [role="menu"] .item_i { padding: 6px 8px; border-radius: 2px; color: var(--interactive-normal); }
+  [role="menu"] .item_i.danger { color: #f23f43; }
+  [role="menu"] .sep_m { height: 1px; background: var(--border-subtle); margin: 4px; }
+</style>
+</head>
+<body>
+<div id="app-mount">
+  <nav class="guilds_a1b2" aria-label="Servers sidebar">
+    <div data-list-item-id="guildsnav___home" class="guildIcon_q" aria-label="Direct Messages"><div class="childWrapper_x1"><svg class="logo_x2" width="28" height="20" viewBox="0 0 28 20"><path fill="currentColor" d="M23.7 1.7A23 23 0 0 0 18 0l-.7 1.5a21 21 0 0 0-6.6 0L10 0a23 23 0 0 0-5.7 1.7A23 23 0 0 0 .2 17a23 23 0 0 0 7 3.5l1.5-2.4a15 15 0 0 1-2.3-1.1l.6-.4a16.5 16.5 0 0 0 14 0l.6.4-2.3 1.1 1.5 2.4a23 23 0 0 0 7-3.5 23 23 0 0 0-4.1-15.3Z"/></svg></div></div>
+    <div class="sep_g"></div>
+    <div class="guildIcon_q sel">CGA<span class="numberBadge_ab12">23</span></div>
+    <div class="guildIcon_q">POE</div>
+    <div class="guildIcon_q">HM</div>
+    <div class="guildIcon_q">+</div>
+  </nav>
+  <div class="sidebar_c48ade">
+    <header class="header_h1"><h2 class="name_n0">Cabal of the Golden Apple</h2></header>
+    <div class="scrollerBase_s">
+      <div class="link_l"><span>Events</span></div>
+      <div class="link_l"><span>Browse Channels</span></div>
+      <div class="category_c">Text Channels</div>
+      <ul>
+        <li class="containerDefault_c1"><div class="link_l sel"><span class="hash_h">#</span><div class="name_c2">general</div></div></li>
+        <li class="containerDefault_c1"><div class="link_l"><span class="hash_h">#</span><div class="name_c2">pentabarf</div></div></li>
+        <li class="containerDefault_c1"><div class="link_l"><span class="hash_h">#</span><div class="name_c2">hot-dogs-no-buns</div></div></li>
+        <li class="containerDefault_c1"><div class="link_l"><span class="hash_h">#</span><div class="name_c2">fnord-sightings</div></div></li>
+        <li class="containerDefault_c1"><div class="link_l"><span class="hash_h">#</span><div class="name_c2">odd-filings</div></div></li>
+        <li class="containerDefault_c1"><div class="link_l"><span class="hash_h">#</span><div class="name_c2">sacred-chao</div></div></li>
+      </ul>
+      <div class="category_c">Voice Channels</div>
+      <ul><li class="containerDefault_c1"><div class="link_l"><span class="hash_h">♪</span><div class="name_c2">the-banquet-hall</div></div></li></ul>
+    </div>
+    <section class="panels_q1">
+      <div class="container_q2"><div class="avatar_a"></div><div><div class="panelName_n">Thraxx</div><div class="panelStatus_s">Online</div></div>
+        <div class="panelButtons_b"><button aria-label="Mute"><span>Mute</span></button><button aria-label="Deafen"><span>Deafen</span></button></div></div>
+    </section>
+  </div>
+  <div class="chat_f75fb0">
+    <section class="title_f75fb0" aria-label="Channel header"><span class="hash_h">#</span><h1 class="title_h1">general</h1>
+      <div class="topic_t">Hail Eris. All Hail Discordia.</div>
+      <div class="toolbar_t"><span>Threads</span><span>Pinned Messages</span><span>Search</span><span>Inbox</span><span>Help</span></div></section>
+    <div class="content_c">
+      <main class="chatContent_a7d72e">
+        <div class="messagesWrapper_m"><div class="scroller_s1">
+          <ol data-list-id="chat-messages">
+            <div class="divider_d1 hasContent_d2" role="separator" aria-label="November 15, 2026"><span class="content_d3">November 15, 2026</span></div>
+            <li id="chat-messages-222-1230"><div class="mAvatar_m" style="background:#ed4245"></div>
+              <h3 class="header_m"><span class="username_u">Hung Mung</span><span class="timestamp_t1"><time id="message-timestamp-1230" datetime="2026-11-15T16:02:00.000Z">Today at 4:02 PM</time></span></h3>
+              <div id="message-content-1230" class="markup_c1">Chaos is the substance from which all rhythms are built. Who brought the hot dogs?</div></li>
+            <li id="chat-messages-222-2300"><div class="mAvatar_m" style="background:#57f287"></div>
+              <h3 class="header_m"><span class="username_u">Zarathud</span><span class="timestamp_t1"><time id="message-timestamp-2300" datetime="2026-11-15T16:05:00.000Z">Today at 4:05 PM</time></span></h3>
+              <div id="message-content-2300" class="markup_c1">Per my last email, the meeting about the apple is <a href="#">rescheduled</a>. Please reply in triplicate.<span class="edited_e">(edited)</span></div></li>
+            <li id="chat-messages-222-3333"><div class="mAvatar_m" style="background:#fee75c"></div>
+              <h3 class="header_m"><span class="username_u">Sri Syadasti</span><span class="timestamp_t1"><time id="message-timestamp-3333" datetime="2026-11-15T16:09:00.000Z">Today at 4:09 PM</time></span></h3>
+              <div id="message-content-3333" class="markup_c1">It may be so. It may not be so. Here is the link anyway.</div>
+              <article class="embed_e1"><div><b>Principia Discordia</b><br>All Rites Reversed. Reprint what you like.</div></article></li>
+            <div class="divider_d1" role="separator"><span class="newPill_n">NEW</span></div>
+            <li id="chat-messages-222-4445"><div class="mAvatar_m" style="background:#f0b232"></div>
+              <h3 class="header_m"><span class="username_u">Thraxx</span><span class="timestamp_t1"><time id="message-timestamp-4445" datetime="2026-11-15T16:23:00.000Z">Today at 4:23 PM</time></span></h3>
+              <div id="message-content-4445" class="markup_c1">Kallisti. To the prettiest one. Fight about it in #pentabarf.</div></li>
+          </ol>
+        </div></div>
+        <div class="typing_y1"><span class="text_y2"><strong>Malaclypse</strong> is typing...</span></div>
+        <form class="form_f1"><div class="channelTextArea_x1"><div class="placeholder_p1" aria-hidden="true">Message #general</div>
+          <div class="buttons_f2"><button>GIF</button><button>Emoji</button></div></div></form>
+      </main>
+      <aside class="membersWrap_m1">
+        <div class="membersGroup_g">Online — 5</div>
+        <div class="member_m1"><div class="dot_d" style="background:#ed4245"></div><span>Hung Mung</span></div>
+        <div class="member_m1"><div class="dot_d" style="background:#57f287"></div><span>Zarathud</span></div>
+        <div class="member_m1"><div class="dot_d" style="background:#fee75c"></div><span>Sri Syadasti</span></div>
+        <div class="member_m1"><div class="dot_d" style="background:#eb459e"></div><span>Dr. Van Van Mojo</span></div>
+        <div class="member_m1"><div class="dot_d" style="background:#f0b232"></div><span>Thraxx</span></div>
+        <div class="membersGroup_g">Offline — 1</div>
+        <div class="member_m1"><div class="dot_d" style="background:#4e5058"></div><span>Greyface</span></div>
+      </aside>
+    </div>
+  </div>
+  <div role="menu"><div class="item_i">Reply</div><div class="item_i">Create Thread</div><div class="item_i">Pin Message</div><div class="item_i">Copy Text</div>
+    <div class="sep_m"></div><div class="item_i danger">Delete Message</div><div class="item_i danger">Report Message</div></div>
+</div>
+</body>
+</html>
