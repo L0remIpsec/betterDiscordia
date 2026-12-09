@@ -45,9 +45,18 @@ export function buildPanel(app) {
     bar.append(b);
   };
   button('Pineal Scan', () => { out.textContent = app.pinealScan(); });
+  button('Copy the scan', async () => {
+    const text = app.pinealScan();
+    out.textContent = text;
+    out.textContent = (await app.env.copy(text)) ? `Copied to the clipboard.\n\n${text}` : text;
+  });
   button('Roll the Apple Table', () => { const r = rollApple(); out.textContent = `Rolled: ${r.label}`; app.apple.outcome(r); });
   button('Drop an apple', () => { out.textContent = app.apple.drop(1) ? 'An apple has landed on a message.' : 'No messages on screen to land on.'; });
-  button('Fire the 23 Enigma', () => app.enigma.fire(['BY_REQUEST'], { force: true }));
+  button('Fire the 23 Enigma', () => {
+    const r = app.enigma.fire(['BY_REQUEST'], { force: true });
+    out.textContent = r?.tilted ? 'The 23 Enigma fired: Discord tilts 23° for 2.3 seconds.'
+      : 'The 23 Enigma fired, but the tilt is held still: your system asks for reduced motion and "Respect reduced motion" is on (in the Chaos section).';
+  });
   button('A Principia passage', () => { const p = randomPassage(); showCard(doc, { title: 'Principia Discordia', body: p.text, footer: p.source, ms: 23000 }); });
   button('Try on the next Look', () => {
     const id = nextLook(app.look.current());

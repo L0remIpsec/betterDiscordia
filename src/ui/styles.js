@@ -16,7 +16,10 @@ export function css({ hue = '#ffd700' } = {}) {
 /* 6: holyday banner */
 .bdd-banner { position: fixed; top: 5px; left: 50%; transform: translateX(-50%); z-index: 1005; padding: 5px 15px; border-radius: 10px;
   background: #1a1a1a; color: #f5f0e1; border: 2px solid var(--bdd-hue); font-size: 13px; display: flex; gap: 10px; align-items: center; box-shadow: 0 5px 15px rgba(0,0,0,.4); }
-.bdd-banner button { background: none; border: 0; color: inherit; cursor: pointer; font-size: 15px; }
+.bdd-banner button { background: none; border: 0; color: inherit; cursor: pointer; font-size: 15px; padding: 0 5px; }
+/* Discord's desktop window uses its top strip as a drag handle (Electron app-region). Anything of ours
+   that lands over it (the banner, an apple, the Eris badge) would swallow clicks without this. */
+.bdd-root, .bdd-root * { -webkit-app-region: no-drag; }
 body.bdd-holyday #app-mount { box-shadow: inset 0 3px 0 var(--bdd-hue); }
 
 /* 7: ODD button */

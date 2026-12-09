@@ -233,6 +233,13 @@ export function createApp(api = globalThis.BdApi, { win = globalThis, now = () =
     check('BdApi.Patcher', api?.Patcher);
     check('BdApi.ContextMenu', api?.ContextMenu?.patch);
     check('BdApi.Data', api?.Data);
+    lines.push('', 'The 23 Enigma:');
+    const en = app.enigma.status();
+    const still = Boolean(app.settings.respect_reduced_motion && win.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+    lines.push(`  watching messages  ${en.listening ? 'yes (this channel only)' : 'NO: Dispatcher missing, so only the button and the Apple can fire it'}`);
+    lines.push(`  tilt               ${!app.active('enigma_23') ? 'off (feature off, or intensity below 4)' : still ? 'held still: the system asks for reduced motion (Chaos › Respect reduced motion)' : 'on'}`);
+    lines.push(`  last fired         ${en.last ? `${Math.round((app.now() - en.last.at) / 60000)} min ago, by ${app.enigma.describe(en.last.reasons)}${en.last.tilted ? '' : ', without the tilt'}` : 'not this session'}`);
+    lines.push('  fires on           a 23-word message, one sent at 23:23, or one whose ID ends in 23');
     lines.push('', 'The Look:');
     const lk = app.active('erisian_look') ? lookById(app.look.current()) : null;
     lines.push(`  ${lk ? `${lk.name} (${lk.season === null ? "St. Tib's" : lk.apostle}), mode "${app.settings.look_mode}"` : 'off'}`);

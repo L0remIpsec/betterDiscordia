@@ -178,6 +178,12 @@ test('betterDiscordia in a fake Discord', async (t) => {
   assert.equal($('li#chat-messages-222-2300 .bdd-odd-stamp'), null, 'not on other people\u2019s messages');
   // 6. banner for the custom whollyday
   assert.match($('.bdd-banner')?.textContent ?? '', /Test Day/);
+  // × dismisses it until tomorrow, and a rescan doesn't bring it back
+  $('.bdd-banner button').click();
+  assert.equal($('.bdd-banner'), null);
+  app.reconcile();
+  assert.equal($('.bdd-banner'), null, 'stays dismissed');
+  assert.equal(bd.data.get('betterDiscordia:state').bannerDismissed, app.apple.dayKey(), 'remembered across restarts');
   // 19. snowflake numerology: 1230 has 23; 2300 has 23 and digit sum 5
   assert.equal($$('li#chat-messages-222-1230 .bdd-snowflake').length, 1);
   assert.equal($$('li#chat-messages-222-2300 .bdd-snowflake').length, 2);
@@ -229,8 +235,14 @@ test('betterDiscordia in a fake Discord', async (t) => {
   assert.equal($('.bdd-eris'), null, 'other channels do not count');
   bd.dispatcher.dispatch({ type: 'MESSAGE_CREATE', channelId: '222', message: { id: '1', content: words(23), timestamp: new Date().toISOString() } });
   assert.ok($('.bdd-eris'));
-  assert.equal(document.documentElement.style.getPropertyValue('--bdd-rot'), '23deg');
   assert.ok(document.body.classList.contains('bdd-transform'));
+  assert.equal(document.documentElement.style.getPropertyValue('--bdd-rot'), '0deg', 'class first, at 0deg ...');
+  await sleep(60);
+  assert.equal(document.documentElement.style.getPropertyValue('--bdd-rot'), '23deg', '... then the angle, so the turn animates');
+  assert.match(app.pinealScan(), /watching messages\s+yes/);
+  assert.match(app.pinealScan(), /last fired\s+0 min ago, by a message of exactly 23 words/);
+  // The banner's × and the rest of our UI must not sit inside Discord's window-drag strip
+  assert.match(bd.styles.get('betterDiscordia-main'), /\.bdd-root, \.bdd-root \* \{ -webkit-app-region: no-drag; \}/);
 
   // 16. Eristic Escalation: 25 deletions in this server reach level 5, Comic Sans
   for (let i = 0; i < 25; i++) bd.dispatcher.dispatch({ type: 'MESSAGE_DELETE', guildId: '111', channelId: '222', id: String(i) });

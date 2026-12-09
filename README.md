@@ -60,6 +60,12 @@ Node 22. The source is plain ES modules in `src/`. `build.mjs` bundles them with
 
 It never edits or removes Discord's own nodes. It hides them with a `data-bdd-hidden` attribute (tagged with which surface hid it) and puts its own node beside them. Text it does change, such as unread badges and "is typing…", is changed in place and restored on stop. One MutationObserver, batched per animation frame, finds new nodes. A full rescan runs every 5 seconds (Law of Fives). Every surface is idempotent, so rescanning changes nothing. `stop()` removes every node, style, patch, subscription, listener and timer. The smoke test checks that.
 
+## 0.6.1
+
+- The holyday banner's × works in the desktop app. The banner sat over Discord's window-drag strip at the top of the window, where Electron swallows clicks; everything the plugin draws is now marked as not part of that strip.
+- The 23 Enigma tilt now turns there *and back* (it used to snap back), and says so when it's held still because your system asks for reduced motion. The Pineal Scan has a 23 Enigma section: whether it's watching messages, whether the tilt is allowed, and when it last fired and why. **Fire the 23 Enigma** in the settings panel reports what happened.
+- **Copy the scan** in the settings panel copies the Pineal Scan to the clipboard.
+
 ## The total conversion (0.6.0)
 
 ### Five Looks, one per season

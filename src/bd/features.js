@@ -78,32 +78,48 @@ export function effects(app) {
 // ---------------------------------------------------------------------------
 // 15. The 23 Enigma
 // ---------------------------------------------------------------------------
+const REASON_TEXT = Object.freeze({
+  WORDS_23: 'a message of exactly 23 words',
+  TIME_23_23: 'a message sent at 23:23',
+  SNOWFLAKE_23: "a message whose ID ends in 23",
+  BY_APPLE: 'the Golden Apple',
+  BY_REQUEST: 'you asked',
+});
+
 export function enigma(app) {
   let unsub = null;
   let timer = null;
+  let timer2 = null;
+  let listening = false;
   const fire = (reasons = ['BY_APPLE'], { force = false } = {}) => {
     const t = app.now();
     const cooldown = Number(app.settings.enigma_cooldown_s ?? 23) * 1000;
     if (!force && t - (app.state.lastEnigma ?? -Infinity) < cooldown) return false;
     app.state.lastEnigma = t;
     const still = app.doc.body.classList.contains('bdd-still');
+    const why = REASON_TEXT;
     app.doc.querySelector('.bdd-eris')?.remove();
-    const badge = el(app.doc, 'div', { cls: ['bdd-root', 'bdd-eris'], attrs: { role: 'status' }, title: reasons.join(', ') });
-    badge.innerHTML = `${appleSvg({ size: 23, title: 'Eris' })}<span>23 — Hail Eris</span>`;
+    const badge = el(app.doc, 'div', { cls: ['bdd-root', 'bdd-eris'], attrs: { role: 'status' }, title: reasons.map((r) => why[r] ?? r).join('; ') });
+    badge.innerHTML = `${appleSvg({ size: 23, title: 'Eris' })}<span>23 — Hail Eris${still ? ' (tilt held still: your system asks for reduced motion)' : ''}</span>`;
     app.doc.body.append(badge);
-    if (!still) {
-      app.state.rotating = true;
-      app.doc.documentElement.style.setProperty('--bdd-rot', '23deg');
-      app.doc.body.classList.add('bdd-transform');
-    }
+    app.state.lastEnigmaInfo = { at: t, reasons, tilted: !still };
+    const root = app.doc.documentElement.style;
     app.win.clearTimeout(timer);
+    app.win.clearTimeout(timer2);
+    if (!still) {
+      // Class first at 0deg, then the angle on the next frame, so the turn is animated rather than a jump.
+      app.state.rotating = true;
+      root.setProperty('--bdd-rot', '0deg');
+      app.doc.body.classList.add('bdd-transform');
+      app.win.requestAnimationFrame(() => app.win.requestAnimationFrame(() => root.setProperty('--bdd-rot', '23deg')));
+    }
     timer = app.win.setTimeout(() => {
-      app.doc.documentElement.style.setProperty('--bdd-rot', '0deg');
-      app.state.rotating = false;
+      root.setProperty('--bdd-rot', '0deg'); // turn back (0.5 s transition) ...
       badge.remove();
-      app.refreshEffects();
+      // ... and only then drop the class, or the way back is a snap.
+      timer2 = app.win.setTimeout(() => { app.state.rotating = false; app.refreshEffects(); }, 550);
     }, 2300);
-    return true;
+    return { tilted: !still };
   };
   return {
     fire,
@@ -120,11 +136,18 @@ export function enigma(app) {
         if (reasons.length) fire(reasons);
       });
       d.subscribe('MESSAGE_CREATE', handler);
-      unsub = () => d.unsubscribe('MESSAGE_CREATE', handler);
+      listening = true;
+      unsub = () => { d.unsubscribe('MESSAGE_CREATE', handler); listening = false; };
+      return undefined;
     },
+    /** For the Pineal Scan. */
+    status: () => ({ listening, last: app.state.lastEnigmaInfo ?? null }),
+    describe: (reasons) => reasons.map((r) => REASON_TEXT[r] ?? r).join('; '),
     stop() {
       unsub?.(); unsub = null;
       app.win.clearTimeout(timer);
+      app.win.clearTimeout(timer2);
+      app.doc.documentElement.style.setProperty('--bdd-rot', '0deg');
       app.doc.querySelector('.bdd-eris')?.remove();
       app.state.rotating = false;
     },
