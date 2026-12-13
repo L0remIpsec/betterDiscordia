@@ -16,6 +16,8 @@ const dd = (iso, fmt) => formatDdate(toErisian(new Date(iso)), fmt);
 
 const CODE = readFileSync(new URL('../dist/betterDiscordia.plugin.js', import.meta.url), 'utf8');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Wait until fn() is true, for at most ms. Scans are spread over frames, so "after a fixed sleep" is a guess. */
+const until = async (fn, ms = 5000) => { const end = Date.now() + ms; while (!fn() && Date.now() < end) await sleep(20); return fn(); };
 const words = (n) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
 
 const PAGE = `<!doctype html><html><head><title>#general | Cabal - Discord</title></head><body>
@@ -31,7 +33,7 @@ const PAGE = `<!doctype html><html><head><title>#general | Cabal - Discord</titl
     <ol>
       <div class="divider_d1 hasContent_d2" role="separator" aria-label="November 3, 2026"><span class="content_d3">November 3, 2026</span></div>
       <li id="chat-messages-222-1230"><div class="message_m1 cozy_m2">
-        <h3><span class="timestamp_t1"><time id="message-timestamp-1230" datetime="2026-11-03T12:00:00.000Z" aria-label="Today at 12:00 PM">Today at 12:00 PM</time></span></h3>
+        <h3><span class="username_u1">Friends</span><span class="timestamp_t1"><time id="message-timestamp-1230" datetime="2026-11-03T12:00:00.000Z" aria-label="Today at 12:00 PM">Today at 12:00 PM</time></span></h3>
         <div id="message-content-1230" class="markup_c1">Per my last email, we meet <span class="timestamp_m9">Tuesday, November 3, 2026 3:04 PM</span> sharp. Synergy and 23 action items, ${words(30)}</div>
         <article class="embed_e1"><div>A link preview</div></article>
       </div></li>
@@ -147,6 +149,7 @@ test('betterDiscordia in a fake Discord', async (t) => {
   assert.equal($('.lbl_b1').textContent, 'Hush');
   assert.equal($('button[aria-label]').getAttribute('aria-label'), 'Mute', 'screen-reader labels stay plain');
   assert.equal($('.name_n0').textContent, 'Cabal', 'names that are not Discord labels stay');
+  assert.equal($('.username_u1').textContent, 'Friends', 'and so does somebody who happens to be called Friends');
 
   // 1. message timestamps (cozy and compact)
   const t1 = $('#message-timestamp-1230');
@@ -174,10 +177,11 @@ test('betterDiscordia in a fake Discord', async (t) => {
   assert.ok($$('.bdd-fnord').length > 0, 'some fnords');
   assert.ok(Array.from($$('.bdd-fnord')).every((f) => f.parentElement.id.startsWith('message-content-')));
   // 14. Jake-Day-style stamp on own message (custom whollyday today)
-  assert.match($('li#chat-messages-222-1230 .bdd-odd-stamp')?.textContent ?? '', /^ODD# III\(c\)\/5,v;\d\d:\d\d:\d\d$/);
+  // (St. Tib's Day has no season and no day, so no whollyday can fall on it: on 29 February there is no stamp and the banner is its own.)
+  if (!today.isStTibs) assert.match($('li#chat-messages-222-1230 .bdd-odd-stamp')?.textContent ?? '', /^ODD# III\(c\)\/5,v;\d\d:\d\d:\d\d$/);
   assert.equal($('li#chat-messages-222-2300 .bdd-odd-stamp'), null, 'not on other people\u2019s messages');
   // 6. banner for the custom whollyday
-  assert.match($('.bdd-banner')?.textContent ?? '', /Test Day/);
+  assert.match($('.bdd-banner')?.textContent ?? '', today.isStTibs ? /St\. Tib's Day/ : /Test Day/);
   // × dismisses it until tomorrow, and a rescan doesn't bring it back
   $('.bdd-banner button').click();
   assert.equal($('.bdd-banner'), null);
@@ -190,7 +194,7 @@ test('betterDiscordia in a fake Discord', async (t) => {
   // 7. ODD# button
   assert.ok($('.buttons_f2 .bdd-odd-button'));
   // 21, 22, 31. panel widget
-  assert.match($('.panels_q1 > .bdd-panel')?.textContent ?? '', /3192.*25:00.*Fnords on screen: \d+/s);
+  assert.match($('.panels_q1 > .bdd-panel')?.textContent ?? '', new RegExp(`${today.yold}.*25:00.*Fnords on screen: \\d+`, 's'));
   // 23. window title
   assert.equal(document.title, `#general | Cabal - Discord \u2014 ${dd(Date.now(), '%{%A, %B %d%}')}`);
   // 24. quinary badge
@@ -213,7 +217,8 @@ test('betterDiscordia in a fake Discord', async (t) => {
   // New message arrives: decorated by the observer.
   const li = document.createElement('li');
   li.id = 'chat-messages-222-4444';
-  li.innerHTML = '<span class="timestamp_t1"><time datetime="2028-02-29T10:00:00.000Z">x</time></span><div id="message-content-4444">tib</div>';
+  // Noon on 29 February wherever this runs: a fixed UTC instant is already 1 March at UTC+14.
+  li.innerHTML = `<span class="timestamp_t1"><time datetime="${new Date(2028, 1, 29, 12).toISOString()}">x</time></span><div id="message-content-4444">tib</div>`;
   $('ol').append(li);
   await sleep(60);
   assert.match(li.querySelector('.bdd-ddate').textContent, /^St\. Tib's Day, 3194 YOLD \u00b7 .* \u00b7 outside time$/);
@@ -224,6 +229,8 @@ test('betterDiscordia in a fake Discord', async (t) => {
   assert.ok(Array.from($$('.bdd-card-title')).some((n) => n.textContent === 'Pentabarf IV'));
   bd.MessageActions.editMessage('222', '1', { content: '{fnord}' });
   assert.equal(bd.sent[1], 'edit:fnord');
+  bd.MessageActions.sendMessage('222', { content: 'behold {pope}' });
+  assert.match(bd.sent[2], /^behold\n> THE BEARER OF THIS CARD IS A GENUINE AND AUTHORIZED\n> # POPE\n.*\n> \*\*Pope Thraxx\*\* · .* YOLD\n> -# Genuine and authorized by The HOUSE of APOSTLES of ERIS · ODD# /s);
 
   // 7. context menu item
   const tree = { props: { children: [] } };
@@ -255,8 +262,10 @@ test('betterDiscordia in a fake Discord', async (t) => {
   assert.ok($('.bdd-apple'));
   for (const id of ['PRINCIPIA_PASSAGE', 'FILE_ODD', 'CHAO_SPIN', 'SEE_FNORDS', 'FLIP_FEATURE', 'SPLIT_APPLE', 'POPE_TITLE', 'ENIGMA_NOW', 'NOTHING', 'EARLY_APPLE', 'ST_TIBS_MODE', 'COMIC_SANS', 'NEW_LOOK']) {
     assert.equal(app.apple.outcome({ id }), id);
+    // FLIP_FEATURE switches a random feature for 5 minutes. Undo it straight away, or 1 run in ~28
+    // it flips off the very feature a later outcome (NEW_LOOK) or check depends on.
+    if (id === 'FLIP_FEATURE') { assert.equal(Object.keys(app.state.overrides ?? {}).length, 1, 'one feature flipped'); app.state.overrides = {}; }
   }
-  // FLIP_FEATURE switched a random feature for 5 minutes; undo it, or 1 run in ~25 it flips the very thing checked next.
   app.state.overrides = {};
   app.reconcile();
   assert.ok(document.body.classList.contains('bdd-see-fnords'), 'SEE_FNORDS for 23 s');
@@ -305,6 +314,18 @@ test('betterDiscordia in a fake Discord', async (t) => {
   const scan = panel.querySelector('.bdd-scan').textContent;
   assert.match(scan, /Dispatcher\s+found/);
   assert.match(scan, /messageTime\s+\d+/);
+  // Copy scan to clipboard: through Discord's own clipboard, with a toast, so it is plain that something happened
+  let copied = null;
+  window.DiscordNative = { clipboard: { copy: (text) => { copied = text; } } };
+  Array.from(panel.querySelectorAll('button')).find((b) => b.textContent === 'Copy scan to clipboard').click();
+  await sleep(20);
+  assert.match(copied ?? '', /Discord surfaces found on screen right now:/);
+  assert.match(panel.querySelector('.bdd-scan').textContent, /^Copied to the clipboard\./);
+  assert.ok(bd.toasts.some(([m, type]) => /copied to your clipboard/i.test(m) && type === 'success'), 'a toast says it was copied');
+  delete window.DiscordNative;
+  // One long line in the scan must not widen the panel past BetterDiscord's settings window (fieldsets do that unless told not to)
+  assert.match(bd.styles.get('betterDiscordia-main'), /\.bdd-settings fieldset \{[^}]*min-width: 0;/);
+  assert.match(bd.styles.get('betterDiscordia-main'), /\.bdd-scan \{[^}]*overflow: auto;[^}]*user-select: text;/);
   const box = Array.from(panel.querySelectorAll('input[type=checkbox]'))[0];
   box.checked = !box.checked; box.dispatchEvent(new window.Event('change'));
   assert.equal(bd.data.get('betterDiscordia:settings').respect_reduced_motion, false, 'settings persist');
@@ -316,6 +337,7 @@ test('betterDiscordia in a fake Discord', async (t) => {
   assert.equal($$('.bdd').length, 0, 'no betterDiscordia nodes');
   assert.equal($$('[data-bdd-hidden]').length, 0);
   assert.ok(!bd.styles.has('betterDiscordia-main'));
+  assert.equal(document.documentElement.style.length, 0, `no variables left on <html>: ${document.documentElement.getAttribute('style')}`);
   assert.equal(bd.MessageActions.sendMessage, bd.originalSend, 'sendMessage unpatched');
   assert.ok(!bd.styles.has('betterDiscordia-look'));
   assert.deepEqual(Array.from(document.documentElement.classList).filter((c) => c.startsWith('bdd-')), []);
@@ -327,6 +349,58 @@ test('betterDiscordia in a fake Discord', async (t) => {
   assert.equal($('.text_y2').textContent, 'Hung Mung is typing...');
   assert.deepEqual(Array.from(document.body.classList).filter((c) => c.startsWith('bdd-')), []);
   assert.deepEqual(errors, [], 'no pineal events');
+  errors.length = 0;
+
+  // A stopped app paints nothing, whatever its leftover panel or setters are asked to do.
+  app.updateSetting('see_fnords', true);
+  app.updateSetting('apple_of_discord_hue', '#ff0000');
+  app.reconcile();
+  app.toggleGreyface();
+  await sleep(30);
+  assert.equal($$('.bdd').length, 0, 'a stopped app repaints nothing');
+  assert.ok(!bd.styles.has('betterDiscordia-main') && !bd.styles.has('betterDiscordia-look'), 'and adds no stylesheet');
+  app.updateSetting('see_fnords', false);
+  app.updateSetting('apple_of_discord_hue', '#ffd700');
+  // Saved settings are checked: a hand-edited hue that would break out of the stylesheet is ignored.
+  assert.equal(app.updateSetting('apple_of_discord_hue', 'red; } body { display: none'), false);
+  assert.equal(app.updateSetting('eristic_intensity', 23), false, 'out of range');
+  assert.equal(app.updateSetting('greyface_hotkey', 'g'), false, 'a hotkey with no modifier would swallow that key everywhere');
+  assert.equal(app.updateSetting('greyface_hotkey', ''), false);
+  assert.equal(app.settings.greyface_hotkey, 'Ctrl+Shift+5');
+
+  // The settings panel of a disabled plugin: saves, paints nothing, the tools rest.
+  const disabled = new Plugin({});
+  const dpanel = disabled.getSettingsPanel();
+  document.body.append(dpanel);
+  const fnordBox = Array.from(dpanel.querySelectorAll('label')).find((l) => /See the fnords/i.test(l.textContent))?.querySelector('input');
+  assert.ok(fnordBox, 'the See the fnords switch');
+  fnordBox.checked = true; fnordBox.dispatchEvent(new window.Event('change'));
+  Array.from(dpanel.querySelectorAll('button')).find((b) => b.textContent === 'Drop an apple').click();
+  Array.from(dpanel.querySelectorAll('button')).find((b) => b.textContent === 'Try on the next Look').click();
+  await sleep(30);
+  assert.match(dpanel.querySelector('.bdd-scan').textContent, /isn't running/);
+  const strays = $$('.bdd:not(.bdd-settings):not(.bdd-settings *)'); assert.equal(strays.length, 0, `nothing painted on Discord: ${Array.from(strays).map((n) => n.outerHTML.slice(0, 120)).join(' | ')}`);
+  assert.ok(!bd.styles.has('betterDiscordia-look'));
+  assert.equal(bd.data.get('betterDiscordia:settings').see_fnords, true, 'but the setting is saved');
+  dpanel.remove();
+  bd.data.set('betterDiscordia:settings', { ...bd.data.get('betterDiscordia:settings'), see_fnords: false });
+
+  // A panel left open across a reload acts on the running app, not the old one.
+  const reloaded = new Plugin({});
+  bd.data.set('betterDiscordia:state', { greyface: false, welcomed: true, lookAnnounced: 'x' });
+  reloaded.start();
+  const rpanel = reloaded.getSettingsPanel();
+  const before = reloaded.app;
+  reloaded.stop();
+  reloaded.start(); // what BetterDiscord does when the plugin file changes: a fresh app
+  assert.notEqual(reloaded.app, before);
+  const intensity = rpanel.querySelector('input[type=range]');
+  intensity.value = '3'; intensity.dispatchEvent(new window.Event('change'));
+  assert.equal(reloaded.app.settings.eristic_intensity, 3, 'the running app got the change');
+  reloaded.app.updateSetting('eristic_intensity', 5);
+  reloaded.stop();
+  await sleep(30);
+  assert.equal($$('.bdd').length, 0);
   errors.length = 0;
 
   // Safe start: pretend Discord died during a start (booting marker left behind), then start again.
@@ -358,6 +432,56 @@ test('betterDiscordia in a fake Discord', async (t) => {
   third.stop();
   await sleep(30);
 
+  // A hotkey saved by hand without a modifier is not honoured: typing that key does nothing
+  bd.data.set('betterDiscordia:state', { greyface: false, welcomed: true, lookAnnounced: 'x' });
+  bd.data.set('betterDiscordia:settings', { ...bd.data.get('betterDiscordia:settings'), greyface_hotkey: 'g' });
+  const keyed = new Plugin({});
+  keyed.start();
+  const typed = new window.KeyboardEvent('keydown', { code: 'KeyG', key: 'g', bubbles: true, cancelable: true });
+  document.dispatchEvent(typed);
+  assert.equal(keyed.app.state.greyface, false);
+  assert.equal(typed.defaultPrevented, false, 'the keystroke reaches Discord');
+  assert.equal(keyed.app.settings.greyface_hotkey, 'Ctrl+Shift+5', 'the default is used instead');
+  keyed.stop();
+  bd.data.set('betterDiscordia:settings', { ...bd.data.get('betterDiscordia:settings'), greyface_hotkey: 'Ctrl+Shift+5' });
+
+  // A damaged state file costs some remembered trivia, never the start
+  for (const bad of ['oops', 5, [1, 2], { greyface: 'yes', welcomed: true, popeTitle: 'Pope', earlyApple: { day: 1 }, revelation: 'no', stTibsDay: 7 }]) {
+    bd.data.set('betterDiscordia:state', bad);
+    const dented = new Plugin({});
+    dented.start();
+    assert.equal(dented.app.state.greyface, false, `starts in Chaos with state ${JSON.stringify(bad)}`);
+    assert.equal(dented.app.popeTitleToday(), null);
+    assert.ok(dented.getSettingsPanel().querySelector('fieldset'), 'and its settings open');
+    dented.stop();
+  }
+  await sleep(30);
+
+  // Work queued just before a stop must not land after it: an effects refresh (next frame) and the Enigma's turn (two frames)
+  const htmlStyle = () => document.documentElement.getAttribute('style');
+  const bodyClasses = () => Array.from(document.body.classList).filter((c) => c.startsWith('bdd-'));
+  bd.data.set('betterDiscordia:state', { greyface: false, welcomed: true, lookAnnounced: 'x' });
+  const racer = new Plugin({});
+  racer.start();
+  await sleep(60);
+  bd.dispatcher.dispatch({ type: 'MESSAGE_DELETE', guildId: '111', channelId: '222', id: 'gone' });
+  racer.app.enigma.fire(['BY_REQUEST'], { force: true });
+  racer.stop();
+  await sleep(120);
+  assert.deepEqual(bodyClasses(), [], 'no classes come back after stop');
+  assert.equal(document.documentElement.style.length, 0, `no variables come back after stop: ${htmlStyle()}`);
+  assert.equal($$('.bdd').length, 0);
+
+  // The safe-start warning is on a 1.5-second timer: a plugin stopped before that shows no card
+  bd.data.set('betterDiscordia:state', { greyface: false, welcomed: true, lookAnnounced: 'x' });
+  bd.data.set('betterDiscordia:booting', Date.now());
+  const hasty = new Plugin({});
+  hasty.start();
+  assert.equal(hasty.app.safeStart, true);
+  hasty.stop();
+  await sleep(1700);
+  assert.equal($$('.bdd').length, 0, 'nothing is painted by a stopped plugin');
+
   // A new message after stop() is left alone
   const late = document.createElement('li');
   late.id = 'chat-messages-222-5555';
@@ -366,4 +490,84 @@ test('betterDiscordia in a fake Discord', async (t) => {
   await sleep(60);
   assert.equal(late.querySelector('.bdd'), null);
   window.close();
+});
+
+test('a render too big to scan node by node is still decorated and translated', async (t) => {
+  const dom = new JSDOM(PAGE, { url: 'https://discord.com/channels/111/222', runScripts: 'outside-only', pretendToBeVisual: true });
+  const { window } = dom;
+  t.after(() => window.close());
+  const { document } = window;
+  window.matchMedia = () => ({ matches: false });
+  const errors = [];
+  window.console.error = (...a) => errors.push(a.map(String).join(' '));
+  const bd = fakeBd(window, {});
+  bd.data.set('betterDiscordia:state', { welcomed: true, lookAnnounced: 'x' });
+  window.BdApi = bd.api;
+  const Plugin = load(window);
+  const plugin = new Plugin({});
+  plugin.start();
+  await sleep(100);
+  const rail = document.querySelector('.sidebar_s9');
+  const translated = (rows) => rows.filter((r) => r.textContent === 'Fellow Popes').length;
+  // 100 rows, each gaining a label in the same frame: 200 changed nodes, 100 once the nested ones are dropped.
+  // 400 rows: too many either way, so the page is rescanned as a whole. Both must end up translated.
+  for (const n of [100, 400]) {
+    const rows = Array.from({ length: n }, (_, i) => { const row = document.createElement('div'); row.className = `row_r${n}_${i}`; rail.append(row); return row; });
+    await sleep(60);
+    const before = plugin.app.catchUps;
+    for (const row of rows) { const s = document.createElement('span'); s.textContent = 'Friends'; row.append(s); }
+    assert.ok(await until(() => translated(rows) === n, 15000), `${translated(rows)} of ${n} labels translated`);
+    if (n === 400) assert.ok(plugin.app.catchUps > before, 'by a whole-page catch-up');
+  }
+  // ... and a new message in the middle of such a storm is decorated like any other
+  const li = document.createElement('li');
+  li.id = 'chat-messages-222-7777';
+  li.innerHTML = '<span class="timestamp_t1"><time datetime="2026-11-03T14:00:00.000Z">x</time></span><div id="message-content-7777">late</div>';
+  for (let i = 0; i < 200; i++) rail.append(document.createElement('i'));
+  document.querySelector('ol').append(li);
+  assert.ok(await until(() => li.querySelector('.bdd-ddate')), 'timestamp decorated');
+  plugin.stop();
+  assert.equal(document.querySelectorAll('.bdd').length, 0);
+  assert.equal(Array.from(rail.querySelectorAll('span')).filter((s) => s.textContent === 'Fellow Popes').length, 0, 'every label put back');
+  assert.deepEqual(errors, []);
+});
+
+test("Discord hides its Dispatcher from key lookups: it is taken from a store instead", async (t) => {
+  const boot = (hide, storeDispatcher) => {
+    const dom = new JSDOM(PAGE, { url: 'https://discord.com/channels/111/222', runScripts: 'outside-only', pretendToBeVisual: true });
+    const { window } = dom;
+    t.after(() => window.close());
+    window.matchMedia = () => ({ matches: false });
+    window.console.error = () => {};
+    const bd = fakeBd(window, {});
+    bd.data.set('betterDiscordia:state', { welcomed: true, lookAnnounced: 'x' });
+    const { getByKeys, getStore } = bd.api.Webpack;
+    // What Discord does now: the Dispatcher is not a module's main export, so a key lookup comes back empty ...
+    if (hide) bd.api.Webpack.getByKeys = (...keys) => (keys.includes('dispatch') ? null : getByKeys(...keys));
+    // ... but every Flux store still points at it.
+    bd.api.Webpack.getStore = (name) => { const s = getStore(name); return s && storeDispatcher(bd) !== undefined ? { ...s, _dispatcher: storeDispatcher(bd) } : s; };
+    window.BdApi = bd.api;
+    const Plugin = load(window);
+    const plugin = new Plugin({});
+    plugin.start();
+    return { window, document: window.document, bd, plugin };
+  };
+  const found = boot(true, (bd) => bd.dispatcher);
+  await sleep(60);
+  assert.match(found.plugin.app.pinealScan(), /Dispatcher\s+found/);
+  assert.match(found.plugin.app.pinealScan(), /watching messages\s+yes/);
+  found.bd.dispatcher.dispatch({ type: 'MESSAGE_CREATE', channelId: '222', message: { id: '1', content: words(23), timestamp: new Date().toISOString() } });
+  assert.ok(found.document.querySelector('.bdd-eris'), 'the 23 Enigma hears messages again');
+  for (let i = 0; i < 25; i++) found.bd.dispatcher.dispatch({ type: 'MESSAGE_DELETE', guildId: '111', channelId: '222', id: String(i) });
+  await sleep(40);
+  assert.equal(found.plugin.app.state.chaosLevel, 5, 'and Eristic Escalation counts again');
+  found.plugin.stop();
+  for (const [type, set] of found.bd.subs) assert.equal(set.size, 0, `${type} unsubscribed from the store's Dispatcher`);
+  // Something else under that name (or nothing) is not mistaken for a Dispatcher, and costs only those two features
+  for (const junk of [{}, { dispatch() {} }, 'a string', null]) {
+    const lost = boot(true, () => junk);
+    assert.match(lost.plugin.app.pinealScan(), /Dispatcher\s+MISSING/, JSON.stringify(junk));
+    assert.ok(lost.document.querySelector('.bdd-ddate'), 'the rest still runs');
+    lost.plugin.stop();
+  }
 });

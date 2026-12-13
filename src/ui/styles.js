@@ -10,7 +10,10 @@ export function css({ hue = '#ffd700' } = {}) {
 
 /* 1-3: ddate text */
 .bdd-ddate { cursor: help; }
-.bdd-ddate-divider { font-weight: 600; font-size: 12px; padding: 0 5px; }
+/* Discord's own date label sits on the divider's rule and hides it with the chat's background colour.
+   Ours stands in for that label, so it needs the same patch, or the rule runs straight through the text. */
+.bdd-ddate-divider { font-weight: 600; font-size: 12px; line-height: 13px; padding: 2px 5px; margin-top: -1px; border-radius: 5px; color: var(--text-muted, #949ba4);
+  background: var(--chat-background-default, var(--background-base-low, var(--background-primary, #313338))); }
 .bdd-outside-time { color: var(--bdd-hue); font-style: italic; margin-left: 5px; }
 
 /* 6: holyday banner */
@@ -101,16 +104,21 @@ body.bdd-underwear #app-mount div { outline: 1px dashed rgba(255, 0, 85, .35); }
 body.bdd-still .bdd *, body.bdd-still.bdd-chao-spin .bdd-chao, body.bdd-still [role="dialog"] { animation: none !important; transition: none !important; }
 
 /* settings panel */
-.bdd-settings { color: var(--text-normal, #dbdee1); font-size: 14px; display: flex; flex-direction: column; gap: 15px; }
-.bdd-settings fieldset { border: 1px solid rgba(255,255,255,.1); border-radius: 10px; padding: 10px 15px; display: flex; flex-direction: column; gap: 10px; }
+/* min-width: 0 on the panel and its fieldsets: a fieldset is by default as wide as its widest content, so one long
+   line in the Pineal Scan used to push the whole panel past the edge of BetterDiscord's settings window, which can't
+   be resized or scrolled sideways. Now the scan scrolls inside its own box and everything else stays in view. */
+.bdd-settings { color: var(--text-normal, #dbdee1); font-size: 14px; display: flex; flex-direction: column; gap: 15px; min-width: 0; max-width: 100%; }
+.bdd-settings fieldset { border: 1px solid rgba(255,255,255,.1); border-radius: 10px; padding: 10px 15px; display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; }
 .bdd-settings legend { color: var(--bdd-hue); font-weight: 700; padding: 0 5px; }
-.bdd-setting { display: grid; grid-template-columns: 1fr auto; gap: 5px 15px; align-items: center; }
+.bdd-setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 15px; align-items: center; }
 .bdd-setting-note { grid-column: 1 / -1; font-size: 12px; opacity: .65; }
 .bdd-setting input[type=text], .bdd-setting textarea, .bdd-setting select, .bdd-setting input[type=number] { background: rgba(0,0,0,.25); color: inherit; border: 1px solid rgba(255,255,255,.15); border-radius: 5px; padding: 5px; font: inherit; }
 .bdd-setting textarea { grid-column: 1 / -1; min-height: 75px; font-family: monospace; font-size: 12px; }
 .bdd-setting-error { grid-column: 1 / -1; color: var(--bdd-red); font-size: 12px; white-space: pre-line; }
 .bdd-tools { display: flex; gap: 10px; flex-wrap: wrap; }
 .bdd-tools button { background: rgba(255,215,0,.12); color: inherit; border: 1px solid var(--bdd-hue); border-radius: 5px; padding: 5px 10px; cursor: pointer; }
-.bdd-scan { font-family: monospace; font-size: 12px; white-space: pre; overflow-x: auto; background: rgba(0,0,0,.25); padding: 10px; border-radius: 5px; }
+/* The scan: its own scrolling box, tall as you like (drag its bottom edge), and its text can be selected. */
+.bdd-scan { font-family: monospace; font-size: 12px; white-space: pre; overflow: auto; max-width: 100%; max-height: 50vh; resize: vertical;
+  background: rgba(0,0,0,.25); padding: 10px; border-radius: 5px; user-select: text; -webkit-user-select: text; cursor: text; }
 `;
 }

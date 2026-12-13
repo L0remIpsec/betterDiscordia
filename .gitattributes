@@ -1,0 +1,5 @@
+# One set of line endings everywhere. The release files are signed byte for byte, and a build must
+# come out identical on Windows and Linux: without this, Git for Windows checks text out with CRLF.
+* text=auto eol=lf
+*.png binary
+*.sig text eol=lf

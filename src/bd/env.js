@@ -88,7 +88,17 @@ export function createEnv(api = globalThis.BdApi, win = globalThis) {
      */
     byKeys(...keys) { return cached(`keys:${keys.join(',')}`, () => api?.Webpack?.getByKeys?.(...keys)); },
     store(name) { return cached(`store:${name}`, () => api?.Webpack?.getStore?.(name)); },
-    dispatcher() { return env.byKeys('dispatch', 'subscribe', 'unsubscribe'); },
+    /**
+     * Discord's Flux Dispatcher. Discord no longer exports it where a plain key lookup finds it
+     * (BetterDiscord itself needs an export-wide search for it now), but every Flux store carries a
+     * reference to the Dispatcher it is registered with. So: the key lookup first, then the one a
+     * store we already have points at. Still no export-wide search.
+     */
+    dispatcher() {
+      const usable = (d) => (d && typeof d.dispatch === 'function' && typeof d.subscribe === 'function' && typeof d.unsubscribe === 'function' ? d : null);
+      const fromStore = (name) => { try { return usable(env.store(name)?._dispatcher); } catch { return null; } };
+      return usable(env.byKeys('dispatch', 'subscribe', 'unsubscribe')) ?? fromStore('UserStore') ?? fromStore('MessageStore') ?? fromStore('ChannelStore');
+    },
     messageActions() { return env.byKeys('sendMessage', 'editMessage'); },
     componentDispatch() {
       const m = env.byKeys('ComponentDispatch');

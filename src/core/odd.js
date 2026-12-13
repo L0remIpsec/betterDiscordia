@@ -25,8 +25,10 @@ export const BUREAUS = Object.freeze([
 export const RANKS = Object.freeze([
   { degree: 1, label: '1st Degree - Legionnaire Disciple', code: '1,i' },
   { degree: 2, label: '2nd Degree - Legionnaire Deacon', code: '2,ii' },
-  { degree: 3, label: '3rd Degree - Ordained Priest', code: '5,iv' }, // the Principia's own example
-  { degree: 4, label: '4th Degree - High Priest (Polyfather)', code: '4,iii' }, // self-designated
+  // Until 0.7.0 these two were 5,iv (the Principia's own example) and 4,iii. Self-designation is canon,
+  // so either still works as a custom rank string; settings saved with the old codes are carried over.
+  { degree: 3, label: '3rd Degree - Ordained Priest', code: '3,iii' },
+  { degree: 4, label: '4th Degree - High Priest (Polyfather)', code: '4,iv' }, // self-designated
   { degree: 5, label: '5th Degree - Pope (Default)', code: '5,v' }, // self-designated
 ]);
 
@@ -66,6 +68,13 @@ export function buildODD({ bureau = DEFAULT_BUREAU, rank = DEFAULT_RANK, date = 
 
 /** Parse an ODD# back into its parts, or null if it isn't one. Useful for spotting them in chat. */
 export function parseODD(text) {
+  // St. Tib's Day has no day and no season: buildODD writes it as Tib3194.
+  const t = /ODD#\s*([^\/;\s]+)\/\s*([^;]+?)\s*;\s*Tib(\d{3,5})/.exec(text);
+  if (t) {
+    const [, bureau, rank, yold] = t;
+    return { bureau, rank, style: 'erisian', stTibs: true, day: null, season: null, yold: Number(yold),
+      bureauName: BUREAUS.find((x) => x.code === bureau)?.name ?? null, rankLabel: RANKS.find((x) => x.code === rank)?.label ?? null };
+  }
   const e = /ODD#\s*([^\/;\s]+)\/\s*([^;]+?)\s*;\s*(\d{1,2})(Chs|Dsc|Cfn|Bcy|Aft|Afm)(\d{3,5})/.exec(text);
   if (e) {
     const [, bureau, rank, day, season, yold] = e;

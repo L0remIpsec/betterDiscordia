@@ -19,6 +19,16 @@ export const SCHEMA = Object.freeze([
     { id: 'eristic_intensity', type: 'slider', min: 0, max: 5, step: 1, value: 5, name: 'Eristic Intensity', note: 'Five levels of unnecessary. 0 is Greyface.', labels: INTENSITY_NAMES },
     { id: 'greyface_hotkey', type: 'keybind', value: 'Ctrl+Shift+5', name: 'Return to Greyface hotkey', note: 'Turns every effect off at once. Press again to return.' },
     { id: 'respect_reduced_motion', type: 'switch', value: true, name: 'Respect reduced motion', note: 'If your OS asks for less motion, spins and rotations become still versions.' },
+    // Standard build only: the offline build is compiled without this setting or anything behind it.
+    ...(__ALLOW_NET_UPDATER__ ? [{
+      id: 'revelations', type: 'dropdown', value: 'off', name: 'Revelations (updates)',
+      note: 'Off: nothing is ever fetched. Otherwise betterDiscordia asks GitHub for new releases at most every 5 hours. "Install" only installs releases signed with Thraxx\'s key.',
+      options: [
+        { label: 'Off', value: 'off' },
+        { label: 'Tell me when one is out', value: 'notify' },
+        { label: 'Install them automatically (signed releases only)', value: 'install' },
+      ],
+    }] : []),
   ] },
   { id: 'time', name: 'Time', settings: [
     { id: 'ddate_timestamps', type: 'switch', value: true, name: 'ddate timestamps, dividers and <t:> tags', note: 'Features 1-3.' },
@@ -36,7 +46,7 @@ export const SCHEMA = Object.freeze([
     { id: 'odd_random_bureau', type: 'switch', value: false, name: 'Random bureau on every stamp' },
     { id: 'odd_date_style', type: 'dropdown', value: 'colon', name: 'ODD# date style', options: [{ label: 'Colon (11:03:26)', value: 'colon' }, { label: "Principia's own (15Aft3192)", value: 'erisian' }] },
     { id: 'poee_title', type: 'text', value: 'Pope', name: 'Your title', note: 'Goes before your name on your Pope Card and in {hail}.' },
-    { id: 'composer_macros', type: 'switch', value: true, name: 'Composer macros', note: '{ddate} {yold} {odd} {holyday} {hail}' },
+    { id: 'composer_macros', type: 'switch', value: true, name: 'Composer macros', note: '{ddate} {yold} {odd} {holyday} {hail} {pope}' },
     { id: 'pope_cards', type: 'switch', value: true, name: 'Pope Cards on profiles' },
   ] },
   { id: 'symbols', name: 'Symbols', settings: [
@@ -70,9 +80,89 @@ export const SCHEMA = Object.freeze([
 
 export const DEFAULTS = Object.freeze(Object.fromEntries(SCHEMA.flatMap((c) => c.settings.map((s) => [s.id, s.value]))));
 
+const BY_ID = new Map(SCHEMA.flatMap((c) => c.settings.map((s) => [s.id, s])));
+
+/**
+ * Is this a value the setting can hold? Saved settings are a JSON file anyone can edit, and one of
+ * them (the hue) ends up inside a stylesheet, so nothing is trusted just for having been saved.
+ * Ids not in the schema are passed through untouched.
+ */
+export function validSetting(id, value) {
+  const s = BY_ID.get(id);
+  if (!s) return true;
+  switch (s.type) {
+    case 'switch': return typeof value === 'boolean';
+    case 'slider':
+    case 'number': return typeof value === 'number' && Number.isFinite(value) && value >= (s.min ?? -Infinity) && value <= (s.max ?? Infinity);
+    case 'color': return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+    case 'dropdown': return s.options.some((o) => o.value === value);
+    case 'keybind': return validHotkey(value);
+    default: return typeof value === 'string' && value.length <= 23_000;
+  }
+}
+
+/** Values saved by an older version that mean something else now. 0.7.0 renumbered two rank codes (3rd Degree was 5,iv; 4th was 4,iii). */
+const RENAMED = Object.freeze({ odd_rank: Object.freeze({ '5,iv': '3,iii', '4,iii': '4,iv' }) });
+
+/** Saved settings over the defaults; anything that isn't a valid value for its setting falls back to the default. */
 export function loadSettings(env) {
   const saved = env.load('settings', {});
-  return { ...DEFAULTS, ...(saved && typeof saved === 'object' ? saved : {}) };
+  const out = { ...DEFAULTS };
+  if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+    for (const [k, was] of Object.entries(saved)) {
+      const v = typeof was === 'string' && Object.hasOwn(RENAMED, k) && Object.hasOwn(RENAMED[k], was) ? RENAMED[k][was] : was;
+      if (validSetting(k, v)) out[k] = v;
+    }
+  }
+  return out;
+}
+
+const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+/** A day as app.js writes it: year-month-day in local time, no padding. */
+const isDay = (v) => typeof v === 'string' && /^\d{1,6}-\d{1,2}-\d{1,2}$/.test(v);
+const optional = (v, ok) => v === undefined || ok(v);
+const STATE_SHAPES = Object.freeze({
+  greyface: (v) => typeof v === 'boolean',
+  welcomed: (v) => typeof v === 'boolean',
+  appleDay: isDay,
+  showerDay: isDay,
+  stTibsDay: isDay,
+  bannerDismissed: isDay,
+  lookAnnounced: (v) => typeof v === 'string' && v.length <= 40,
+  earlyApple: (v) => isObject(v) && isDay(v.day) && Number.isFinite(v.minutes) && v.minutes >= 0 && v.minutes <= 1440,
+  popeTitle: (v) => isObject(v) && isDay(v.day) && typeof v.title === 'string' && v.title.length <= 200,
+  revelation: (v) => isObject(v) && optional(v.lastCheck, Number.isFinite)
+    && ['notified', 'installed'].every((k) => optional(v[k], (s) => typeof s === 'string' && s.length <= 40)),
+});
+
+/**
+ * Is this a value the saved state can hold under that key? Same reason as validSetting: the state is
+ * a JSON file too. Unknown keys and wrong shapes are dropped on load, so a damaged file costs a
+ * dismissed banner or today's apple, never the plugin's start.
+ */
+export function validState(key, value) {
+  return Object.hasOwn(STATE_SHAPES, key) && STATE_SHAPES[key](value) === true;
+}
+
+const MODIFIERS = new Set(['ctrl', 'control', 'shift', 'alt', 'meta', 'cmd']);
+const NAMED_KEYS = new Set(['escape', 'enter', 'tab', 'backspace', 'delete', 'insert', 'home', 'end', 'pageup', 'pagedown', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'pause']);
+
+/**
+ * Is this a hotkey the plugin will accept? Modifiers, then one key: "Ctrl+Shift+5", "Alt+G", "F9".
+ * It must hold Ctrl, Alt or Meta, or be a function key on its own. Shift alone doesn't count (it only
+ * changes which character a key types), and nor does no modifier at all: the handler listens on the
+ * whole window and swallows the key, so "g" or "5" would toggle Greyface on every keystroke and could
+ * never be typed again, not even into the box that changes the hotkey.
+ */
+export function validHotkey(str) {
+  if (typeof str !== 'string' || str.length > 40) return false;
+  const parts = str.split('+').map((p) => p.trim().toLowerCase());
+  if (parts.some((p) => !p)) return false; // "", "Ctrl+", "Ctrl++5"
+  const key = parts.pop();
+  if (!parts.every((p) => MODIFIERS.has(p)) || new Set(parts).size !== parts.length) return false;
+  const functionKey = /^f([1-9]|1\d|2[0-4])$/.test(key);
+  if (!functionKey && !/^[a-z0-9]$/.test(key) && !NAMED_KEYS.has(key) && !/^[^\sa-z0-9+]$/.test(key)) return false;
+  return functionKey || parts.some((p) => p !== 'shift');
 }
 
 export function saveSettings(env, settings) {

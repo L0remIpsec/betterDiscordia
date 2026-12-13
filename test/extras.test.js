@@ -9,6 +9,41 @@ import { emptyEscalation, imposeOrder, chaosLevel, chaosEffects } from '../src/c
 import { planFnords } from '../src/core/fnords.js';
 import { isActive, FEATURES } from '../src/core/intensity.js';
 import { buildODD, parseODD, erisianOddDate } from '../src/core/odd.js';
+import { validSetting, validHotkey, validState, loadSettings, parseHotkey, DEFAULTS } from '../src/bd/settings.js';
+
+test('saved settings and state are checked, not trusted', () => {
+  // Hotkeys: modifiers then one key, and never a bare keystroke (it would be swallowed everywhere you type)
+  for (const ok of ['Ctrl+Shift+5', 'ctrl+shift+5', 'Alt+G', 'Meta+K', 'Cmd+Shift+P', 'Control+Alt+Delete', 'Ctrl+`', 'Ctrl+/', 'F9', 'Shift+F5', ' Ctrl + Shift + 5 ']) assert.equal(validHotkey(ok), true, ok);
+  for (const bad of ['', ' ', 'g', '5', 'Shift+G', 'Shift+5', 'Ctrl', 'Ctrl+', '+5', 'Ctrl++5', 'Ctrl+Ctrl+5', 'Strg+5', 'Ctrl+Shift', 'Ctrl+banana', 'Escape', 'Enter', 'F25',
+    'x'.repeat(41), 5, null, undefined, {}]) assert.equal(validHotkey(bad), false, JSON.stringify(bad));
+  assert.equal(validSetting('greyface_hotkey', 'g'), false);
+  assert.equal(validSetting('greyface_hotkey', 'Alt+G'), true);
+  const press = (init) => ({ ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...init });
+  assert.equal(parseHotkey('Alt+G')(press({ altKey: true, code: 'KeyG', key: 'g' })), true);
+  assert.equal(parseHotkey('Alt+G')(press({ code: 'KeyG', key: 'g' })), false);
+  // Loading: a bad value falls back to the default; rank codes from before 0.7.0 are carried over
+  const env = (saved) => ({ load: () => saved });
+  assert.equal(loadSettings(env({ greyface_hotkey: 'g' })).greyface_hotkey, DEFAULTS.greyface_hotkey);
+  assert.equal(loadSettings(env({ greyface_hotkey: '' })).greyface_hotkey, DEFAULTS.greyface_hotkey);
+  assert.equal(loadSettings(env({ greyface_hotkey: 'Alt+G' })).greyface_hotkey, 'Alt+G');
+  assert.equal(loadSettings(env({ odd_rank: '5,iv' })).odd_rank, '3,iii', 'a 0.6 Ordained Priest stays one');
+  assert.equal(loadSettings(env({ odd_rank: '4,iii' })).odd_rank, '4,iv', 'and a High Priest');
+  assert.equal(loadSettings(env({ odd_rank: '5,v' })).odd_rank, '5,v');
+  assert.equal(loadSettings(env({ odd_rank: '23,xxiii' })).odd_rank, DEFAULTS.odd_rank, 'not a rank in the list');
+  for (const junk of ['oops', 5, null, [], [['odd_rank', '1,i']]]) assert.deepEqual(loadSettings(env(junk)), DEFAULTS, JSON.stringify(junk));
+  // State: the right shape or nothing
+  const good = { greyface: true, welcomed: true, appleDay: '2026-12-13', showerDay: '2026-1-5', stTibsDay: '2028-2-29', bannerDismissed: '2026-12-13',
+    lookAnnounced: 'aftermath', earlyApple: { day: '2026-12-14', minutes: 5 }, popeTitle: { day: '2026-12-13', title: 'Pope of the Pineal Gland' },
+    revelation: { lastCheck: 1.8e12, notified: '0.7.1', installed: '0.7.1' } };
+  for (const [k, v] of Object.entries(good)) assert.equal(validState(k, v), true, k);
+  assert.equal(validState('revelation', {}), true);
+  const bad = { greyface: 'yes', welcomed: 1, appleDay: 20261213, showerDay: 'today', stTibsDay: null, bannerDismissed: { day: 1 }, lookAnnounced: 'x'.repeat(41),
+    earlyApple: { day: '2026-12-14', minutes: '5' }, popeTitle: 'Pope', revelation: { lastCheck: 'never' } };
+  for (const [k, v] of Object.entries(bad)) assert.equal(validState(k, v), false, k);
+  for (const k of ['overrides', 'escalation', '__proto__', 'constructor', 'toString', 'nonsense']) assert.equal(validState(k, {}), false, `${k} is not saved state`);
+  assert.equal(validState('earlyApple', { day: '2026-12-14', minutes: 1e9 }), false);
+  assert.equal(validState('revelation', []), false);
+});
 
 test('Principia data obeys the Law of Fives', () => {
   assert.equal(PASSAGES.length, 25);
@@ -49,10 +84,38 @@ test('macros', () => {
   const ctx = { date: new Date(2026, 10, 3, 12), userName: 'Thraxx', random: () => 0 };
   const { text, expanded } = expandMacros('{ddate} | {yold} | {odd} | {holyday} | {hail} | {d5} | {fnord}', ctx);
   assert.equal(text, 'Boomtime, The Aftermath 15, 3192 YOLD | 3192 YOLD | ODD# III(c)/5,v;11:03:26 | no holyday today, which is itself suspicious | Hail Eris! All Hail Discordia! — Pope Thraxx | \u{1F3B2} 1 | fnord');
-  assert.deepEqual(expanded, [...MACROS]);
+  assert.deepEqual(expanded, MACROS.filter((m) => m !== 'pope'));
+  // {pope}: the Principia's card as a quote block, on lines of its own
+  const card = expandMacros('{pope}', { ...ctx, poeeTitle: 'Pope' }).text;
+  assert.equal(card, [
+    '> THE BEARER OF THIS CARD IS A GENUINE AND AUTHORIZED',
+    '> # POPE',
+    '> So please Treat Him Right • GOOD FOREVER',
+    '> **Pope Thraxx** · Boomtime, The Aftermath 15, 3192 YOLD',
+    '> -# Genuine and authorized by The HOUSE of APOSTLES of ERIS · ODD# III(c)/5,v;11:03:26',
+  ].join('\n'));
+  assert.equal(expandMacros('behold {pope} amen', ctx).text, `behold\n${card}\namen`, 'mid-line: moved onto its own lines');
+  assert.equal(expandMacros('behold\n{pope}\namen', ctx).text, `behold\n${card}\namen`, 'already on its own line: no extra blank lines');
+  assert.match(expandMacros('{pope}', { ...ctx, userName: '*star*_x_', poeeTitle: 'High Priest' }).text, /\*\*High Priest \\\*star\\\*\\_x\\_\*\*/, 'markdown in names is escaped');
+  assert.match(expandMacros('{pope}', { date: ctx.date }).text, /\*\*Pope\*\* · /, 'no name: just the title');
+  assert.equal(expandMacros('`{pope}`', ctx).text, '`{pope}`', 'code stays');
   assert.equal(expandMacros('`{odd}` and ```\n{ddate}\n``` stay', ctx).text, '`{odd}` and ```\n{ddate}\n``` stay');
   assert.equal(expandMacros('{holyday}', { date: new Date(2026, 0, 5) }).text, 'Mungday');
   assert.equal(expandMacros('{nope} {ODD}', ctx).text, '{nope} {ODD}');
+  // Code is whatever Discord shows as code: a run of n backticks, closed by the next run of exactly n
+  for (const code of ['``{yold}``', '``a `{yold}` b``', '`two\nlines {yold}`', '```js\n{yold}```', '````{yold}````']) {
+    assert.equal(expandMacros(`x ${code} y`, ctx).text, `x ${code} y`, `${JSON.stringify(code)} is code and stays`);
+  }
+  assert.equal(expandMacros('`a` {yold} `b`', ctx).text, '`a` 3192 YOLD `b`', 'between two code spans is not code');
+  assert.equal(expandMacros("it's 5 o`clock {yold}", ctx).text, "it's 5 o`clock 3192 YOLD", 'a backtick nothing closes is just a backtick');
+  assert.equal(expandMacros('```\n{yold}', ctx).text, '```\n3192 YOLD', 'a fence nothing closes is not a code block in Discord either');
+  assert.equal(expandMacros('`` {yold} `', ctx).text, '`` 3192 YOLD `', 'runs of different lengths do not close each other');
+  // Expansions never ping, whatever a whollyday, title or format was called. What you typed yourself is yours.
+  const loud = { ...ctx, poeeTitle: '@everyone', format: '%A @here', whollydays: [{ name: '<@&123> @everyone Day', season: 4, day: 15, action: 'BANNER_ONLY' }] };
+  const out = expandMacros('@here {holyday} | {hail} | {ddate} | {pope}', loud).text;
+  assert.ok(out.startsWith('@here '), 'typed text is left alone');
+  assert.doesNotMatch(out.slice(5), /@(everyone|here|&)/, `no live mention in: ${out}`);
+  assert.match(out, /<@​&123> @​everyone Day \| Hail Eris! All Hail Discordia! — @​everyone Thraxx \| Boomtime @​here/);
 });
 
 test('omens', () => {

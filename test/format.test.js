@@ -15,7 +15,9 @@ test('ddate defaults', () => {
 
 test('St. Tib\'s braces', () => {
   assert.equal(ddate(tibs), "St. Tib's Day, 3194 YOLD");
-  assert.equal(ddate(tibs, DDATE_TODAY_FORMAT), "Today is St. Tib's Day in the YOLD 3194\nCelebrate St. Tib's Day");
+  assert.equal(ddate(tibs, DDATE_TODAY_FORMAT), "Today is St. Tib's Day in the YOLD 3194", 'as in ddate(1): %N stops, there is nothing to celebrate outside time');
+  assert.equal(ddate(tibs, '[%H]'), '[]', '%H names no holyday on St. Tib\'s');
+  assert.equal(ddate(tibs, '%{x%}%N and %H', { holydays: ['Thraxx Day'] }), "St. Tib's Day and Thraxx Day", 'a holyday handed in by name still prints');
   assert.equal(ddate(tibs, '%A|%B|%d|%e'), '|||', 'fields outside braces are empty on St. Tib\'s');
 });
 

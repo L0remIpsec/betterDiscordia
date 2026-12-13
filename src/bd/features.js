@@ -111,7 +111,7 @@ export function enigma(app) {
       app.state.rotating = true;
       root.setProperty('--bdd-rot', '0deg');
       app.doc.body.classList.add('bdd-transform');
-      app.win.requestAnimationFrame(() => app.win.requestAnimationFrame(() => root.setProperty('--bdd-rot', '23deg')));
+      app.win.requestAnimationFrame(() => app.win.requestAnimationFrame(() => { if (app.started && app.state.rotating) root.setProperty('--bdd-rot', '23deg'); }));
     }
     timer = app.win.setTimeout(() => {
       root.setProperty('--bdd-rot', '0deg'); // turn back (0.5 s transition) ...
@@ -147,7 +147,8 @@ export function enigma(app) {
       unsub?.(); unsub = null;
       app.win.clearTimeout(timer);
       app.win.clearTimeout(timer2);
-      app.doc.documentElement.style.setProperty('--bdd-rot', '0deg');
+      // Removed, not zeroed: this runs after the effects have taken their variables off <html>, and must leave none behind.
+      app.doc.documentElement.style.removeProperty('--bdd-rot');
       app.doc.querySelector('.bdd-eris')?.remove();
       app.state.rotating = false;
     },
@@ -411,6 +412,7 @@ export function apple(app) {
 // ---------------------------------------------------------------------------
 export function keys(app) {
   let buffer = '';
+  let boostTimer = null;
   const editable = (t) => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName ?? '')
     || t.closest?.('[contenteditable="true"], [role="textbox"]'));
   const onKey = (e) => app.env.safe('Hotkeys', () => {
@@ -422,12 +424,13 @@ export function keys(app) {
       app.state.boostUntil = app.now() + 23_000;
       showCard(app.doc, { title: 'KALLISTI', body: 'Intensity 5 for 23 seconds. To the prettiest one.', ms: 23000 });
       app.reconcile();
-      app.win.setTimeout(() => app.reconcile(), 23_100);
+      app.win.clearTimeout(boostTimer);
+      boostTimer = app.win.setTimeout(() => app.reconcile(), 23_100);
     }
   });
   return {
     start() { app.doc.addEventListener('keydown', onKey, true); },
-    stop() { app.doc.removeEventListener('keydown', onKey, true); },
+    stop() { app.doc.removeEventListener('keydown', onKey, true); app.win.clearTimeout(boostTimer); boostTimer = null; buffer = ''; },
   };
 }
 

@@ -136,18 +136,103 @@ test('the Erisian tongue: words', () => {
     assert.equal(translate(once), null, `"${k}" → "${once}" → again`);
   }
   for (const [re] of PATTERNS) assert.ok(re.source.startsWith('^') && re.source.endsWith('$'), `${re} is anchored`);
+  // ... and neither do the labels with a name or number in them
+  for (const label of ['Message #general', 'Message @Hung Mung', 'Online — 5', 'Offline — 23', 'Mute @Zarathud', 'Mute #general', 'Mute Cabal',
+    'Welcome to #general!', 'This is the start of the #general channel.', 'Search Cabal', '1 new message', '5 new messages since 4:00 PM']) {
+    const once = translate(label);
+    assert.ok(once, `"${label}" is translated`);
+    assert.equal(translate(once), null, `"${label}" → "${once}" → again`);
+  }
+  assert.equal(translate('Welcome to #general!'), 'Welcome to #general! Hail Eris!');
 });
 
 test('the Erisian tongue keeps Discord’s word on anything that matters', () => {
   const serious = ['Delete Message', 'Delete', 'Block', 'Unblock', 'Report Message', 'Report', 'Log Out', 'Leave Server', 'Billing', 'Billing Settings',
     'Subscriptions', 'Nitro', 'Remove Friend', 'Disconnect', 'Privacy & Safety', 'Switch Accounts', 'Do Not Disturb', 'Invisible', 'Idle',
-    'Reset', 'Remove', 'Send a gift', 'Streamer Mode', 'Shop', 'Blocked', 'Copy Text'];
+    'Reset', 'Remove', 'Send a gift', 'Streamer Mode', 'Shop', 'Blocked', 'Copy Text',
+    'My Account', 'Authorized Apps', 'Devices', 'Privacy Settings', 'Activity Privacy', 'Gift Inventory', 'Server Boost', 'Cancel', 'Confirm'];
   for (const k of serious) {
     const word = k.replace(/ Message$/, '');
     assert.ok(EXACT[k], `${k} is in the dictionary`);
     assert.ok(EXACT[k].includes(`(${k})`) || EXACT[k].includes(`(${word})`), `"${k}" → "${EXACT[k]}" must keep the original in brackets`);
   }
   for (const k of ['Accessibility', 'Family Center']) assert.equal(EXACT[k], undefined, `${k} stays plain`);
+  // The rule itself, not just that list: any label about deleting, leaving, money, the account, privacy or
+  // saying yes or no to a dialog must show Discord's word in brackets. A new entry that forgets fails here.
+  const SERIOUS = /delet|remov|block|report|\bban\b|kick|timeout|leave|log out|sign out|billing|subscri|nitro|gift|boost|shop|pay|purchase|refund|account|password|privacy|safety|authoriz|devices|reset|disconnect|cancel|confirm/i;
+  for (const [k, v] of Object.entries(EXACT)) {
+    if (!SERIOUS.test(k)) continue;
+    const kept = /\(([^)]+)\)/.exec(v)?.[1];
+    assert.ok(kept, `"${k}" → "${v}" must keep Discord's word in brackets`);
+    for (const word of kept.split(/\s+/)) assert.ok(k.toLowerCase().includes(word.toLowerCase()), `"${k}" → "${v}": the bracket must hold Discord's own word, not "${word}"`);
+  }
+});
+
+test('the Erisian tongue leaves the names people chose alone', () => {
+  const dom = new JSDOM(`<!doctype html><body>
+    <ul><li data-list-item-id="private-channels-uid_1___friends"><div class="name_a">Friends</div></li>
+      <li data-list-item-id="private-channels-uid_1___1234567890123"><div class="name_a">Friends</div></li>
+      <li data-list-item-id="channels___9876543210987"><div class="name_b">Events</div></li>
+      <li data-list-item-id="members-1___5556667778889"><span>Members</span></li>
+      <li data-list-item-id="channels___1111111111111"><h3 class="name_c"><svg></svg>Text Channels</h3></li>
+      <li data-list-item-id="channels___2222222222222"><h3 class="name_c">Voice Channels 2</h3></li></ul>
+    <ol><li id="chat-messages-1-2"><h3><span class="username_u1">Friends</span><span class="label_l1">Reply</span></h3></li></ol>
+    <div class="roles_r"><span class="roleName_r1">Members</span></div>
+    <section class="title_t"><h1 class="channelName_c1 extra">Help</h1><div class="topic_t1">Search</div></section>
+    <div class="customStatus_s1"><span>Idle</span></div>
+    <div class="usernames_but_not_that_class">Friends</div>
+  </body>`);
+  const { document } = dom.window;
+  const ctx = { doc: document, renderKey: 0, settings: { tongue_aria: false }, wrote: () => {} };
+  const t = createTongue();
+  t.scan(document.body, ctx);
+  const text = (s) => document.querySelector(s).textContent;
+  assert.equal(text('[data-list-item-id$="___friends"]'), 'Fellow Popes', "Discord's own Friends entry is a label");
+  assert.equal(text('[data-list-item-id$="___1234567890123"]'), 'Friends', 'a DM with someone called Friends is not');
+  assert.equal(text('[data-list-item-id^="channels___"]'), 'Events', 'a channel called Events');
+  assert.equal(text('[data-list-item-id^="members-"]'), 'Members', 'a member called Members');
+  assert.equal(text('[data-list-item-id$="___1111111111111"]'), 'Epistolary Channels', "the category name Discord gives every new server is Discord's label");
+  assert.equal(text('[data-list-item-id$="___2222222222222"]'), 'Voice Channels 2', 'a category someone named is not');
+  // Discord re-renders the default category: translated again, once; and a catch-up walk leaves it be
+  const category = document.querySelector('[data-list-item-id$="___1111111111111"] h3');
+  ctx.catchUps = 1;
+  t.scan(document.body, ctx);
+  assert.equal(category.textContent, 'Epistolary Channels');
+  category.lastChild.nodeValue = 'Text Channels';
+  t.scan(category, ctx);
+  assert.equal(category.textContent, 'Epistolary Channels');
+  assert.equal(text('.username_u1'), 'Friends', 'an author called Friends');
+  assert.equal(text('.label_l1'), 'Retort', 'the label beside the author is still renamed');
+  assert.equal(text('.roleName_r1'), 'Members', 'a role called Members');
+  assert.equal(text('.channelName_c1'), 'Help', 'a channel title');
+  assert.equal(text('.topic_t1'), 'Search', 'a channel topic');
+  assert.equal(text('.customStatus_s1'), 'Idle', 'a custom status that says Idle');
+  assert.equal(text('.usernames_but_not_that_class'), 'Fellow Popes', 'only the class names themselves, not anything that starts like one');
+  // The observer hands over a node inside a name: still refused
+  const late = document.createElement('b');
+  late.textContent = 'Friends';
+  document.querySelector('.username_u1').append(late);
+  t.scan(late, ctx);
+  assert.equal(late.textContent, 'Friends');
+  dom.window.close();
+});
+
+test('the Erisian tongue walks the page again when the app says a big render went by', () => {
+  const dom = new JSDOM('<!doctype html><body><div id="a">Friends</div></body>');
+  const { document } = dom.window;
+  const ctx = { doc: document, renderKey: 0, catchUps: 0, settings: { tongue_aria: false }, wrote: () => {} };
+  const t = createTongue();
+  t.scan(document.body, ctx);
+  const late = document.createElement('div');
+  late.textContent = 'Mute';
+  document.body.append(late);
+  t.scan(document.body, ctx);
+  assert.equal(late.textContent, 'Mute', 'a repeat whole-page scan is skipped: the observer normally covers what is new');
+  ctx.catchUps++; // what app.js does when it rescans the page instead of 150+ separate roots
+  t.scan(document.body, ctx);
+  assert.equal(late.textContent, 'Hush');
+  assert.equal(document.querySelector('#a').textContent, 'Fellow Popes', 'and nothing is translated twice');
+  dom.window.close();
 });
 
 test('the Erisian tongue: DOM', () => {
@@ -225,5 +310,49 @@ test('the Erisian tongue: DOM', () => {
   assert.equal(q('input').getAttribute('placeholder'), 'Search Cabal');
   assert.equal(fresh.textContent, 'Pin Message');
   assert.equal(q('#placeholder').textContent, 'Message #general');
+  dom.window.close();
+});
+
+test('the tongue puts a default category name back on clear()', () => {
+  const dom = new JSDOM('<!doctype html><body><ul><li data-list-item-id="channels___1111111111111"><h3>Voice Channels</h3></li></ul></body>');
+  const { document } = dom.window;
+  const t = createTongue();
+  t.scan(document.body, { doc: document, renderKey: 0, settings: { tongue_aria: false }, wrote: () => {} });
+  assert.equal(document.querySelector('h3').textContent, 'Oracular Channels');
+  t.clear();
+  assert.equal(document.querySelector('h3').textContent, 'Voice Channels');
+  dom.window.close();
+});
+
+test('the tongue renames an empty editor’s placeholder and nothing else in it', () => {
+  // The search box as Discord builds it (from a live server, 0.7.0): a Slate editor with its placeholder inside.
+  const dom = new JSDOM(`<!doctype html><body><div class="searchBar_i1">
+    <div role="combobox" class="editor_u1" aria-label="Search Cabal" data-slate-editor="true" data-slate-node="value" contenteditable="true">
+      <div data-slate-node="element"><span data-slate-node="text"><span data-slate-leaf="true"><span data-slate-placeholder="true" contenteditable="false">Search Cabal</span><span data-slate-zero-width="n">﻿</span></span></span></div>
+    </div></div>
+    <div id="typing" data-slate-editor="true" contenteditable="true"><div data-slate-node="element"><span data-slate-node="text"><span data-slate-leaf="true"><span data-slate-string="true">Search Cabal</span></span></span></div></div>
+  </body>`);
+  const { document } = dom.window;
+  const ctx = { doc: document, renderKey: 0, settings: { tongue_aria: true }, wrote: () => {} };
+  const t = createTongue();
+  t.scan(document.body, ctx);
+  const holder = () => document.querySelector('.searchBar_i1 [data-slate-placeholder]');
+  assert.equal(holder().textContent, 'Seek within Cabal');
+  assert.equal(document.querySelector('#typing').textContent, 'Search Cabal', 'the same words, typed by you, are yours');
+  assert.equal(document.querySelector('.editor_u1').getAttribute('aria-label'), 'Search Cabal', 'the editor itself is left alone, its label included');
+  // You type (Slate removes the placeholder), then clear the box (Slate puts a new one back): the observer reports the leaf
+  const leaf = document.querySelector('.searchBar_i1 [data-slate-leaf]');
+  holder().remove();
+  const again = document.createElement('span');
+  again.setAttribute('data-slate-placeholder', 'true');
+  again.setAttribute('contenteditable', 'false');
+  again.textContent = 'Search Cabal';
+  leaf.prepend(again);
+  t.scan(leaf, ctx);
+  assert.equal(holder().textContent, 'Seek within Cabal');
+  t.scan(again, ctx);
+  assert.equal(holder().textContent, 'Seek within Cabal', 'and only once');
+  t.clear();
+  assert.equal(holder().textContent, 'Search Cabal', 'put back on stop or Greyface');
   dom.window.close();
 });

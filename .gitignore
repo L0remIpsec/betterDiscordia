@@ -1,1 +1,4 @@
 node_modules/
+# Release signing keys never go in the repo (npm run keygen keeps them outside it anyway).
+*.pem
+*.key

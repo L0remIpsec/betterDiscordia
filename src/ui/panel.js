@@ -3,7 +3,7 @@
  * The settings panel, built as plain DOM so it can carry the Pineal tools (scan, apple, enigma)
  * next to the settings, and so it can be tested outside Discord.
  */
-import { SCHEMA, parseHotkey } from '../bd/settings.js';
+import { SCHEMA } from '../bd/settings.js';
 import { INTENSITY_NAMES } from '../core/intensity.js';
 import { validateWhollydays } from '../core/holydays.js';
 import { formatDdate, DDATE_TODAY_FORMAT } from '../core/format.js';
@@ -15,8 +15,11 @@ import { el } from './dom.js';
 import { chaoSvg } from './chao.js';
 import { showCard } from './card.js';
 
-export function buildPanel(app) {
-  const { doc } = app;
+export function buildPanel(own, { live } = {}) {
+  const { doc } = own;
+  // Whichever app is running right now; else the one this panel was built with (stopped: saves only).
+  const current = () => { const a = live?.(); return a?.started ? a : own; };
+  const app = own;
   const root = el(doc, 'div', { cls: ['bdd-root', 'bdd-settings'] });
 
   const head = el(doc, 'div', { cls: 'bdd-panel-row' });
@@ -30,7 +33,7 @@ export function buildPanel(app) {
   for (const cat of SCHEMA) {
     const fs = el(doc, 'fieldset');
     fs.append(el(doc, 'legend', { text: cat.name }));
-    for (const s of cat.settings) fs.append(row(app, s));
+    for (const s of cat.settings) fs.append(row(own, s, current));
     root.append(fs);
   }
 
@@ -39,41 +42,62 @@ export function buildPanel(app) {
   tools.append(el(doc, 'legend', { text: 'Pineal tools' }));
   const bar = el(doc, 'div', { cls: 'bdd-tools' });
   const out = el(doc, 'div', { cls: 'bdd-scan', text: 'Run a Pineal Scan to see which parts of Discord betterDiscordia can find.' });
-  const button = (label, fn) => {
+  const NOT_RUNNING = "betterDiscordia isn't running, so the Pineal tools are resting. Enable it in BetterDiscord's plugin list (or, if it was just reloaded, close and reopen these settings).";
+  // needsRun: the tool changes Discord, so it only works through a running app.
+  const button = (label, fn, { needsRun = true } = {}) => {
     const b = el(doc, 'button', { text: label, attrs: { type: 'button' } });
-    b.addEventListener('click', () => app.env.safe(label, fn));
+    b.addEventListener('click', () => {
+      const a = current();
+      if (needsRun && !a.started) { out.textContent = NOT_RUNNING; return; }
+      a.env.safe(label, () => fn(a));
+    });
     bar.append(b);
   };
-  button('Pineal Scan', () => { out.textContent = app.pinealScan(); });
-  button('Copy the scan', async () => {
+  button('Pineal Scan', (app) => { out.textContent = `${app.started ? '' : '(betterDiscordia is not running.)\n'}${app.pinealScan()}`; }, { needsRun: false });
+  button('Copy scan to clipboard', async (app) => {
     const text = app.pinealScan();
     out.textContent = text;
-    out.textContent = (await app.env.copy(text)) ? `Copied to the clipboard.\n\n${text}` : text;
-  });
-  button('Roll the Apple Table', () => { const r = rollApple(); out.textContent = `Rolled: ${r.label}`; app.apple.outcome(r); });
-  button('Drop an apple', () => { out.textContent = app.apple.drop(1) ? 'An apple has landed on a message.' : 'No messages on screen to land on.'; });
-  button('Fire the 23 Enigma', () => {
+    const ok = await app.env.copy(text);
+    out.textContent = ok ? `Copied to the clipboard.\n\n${text}` : `Couldn't reach the clipboard. Select the text below and copy it by hand.\n\n${text}`;
+    out.scrollTop = 0;
+    app.env.toast(ok ? 'Pineal Scan copied to your clipboard.' : 'Could not reach the clipboard. Consult your pineal gland.', ok ? 'success' : 'error');
+  }, { needsRun: false });
+  button('Roll the Apple Table', (app) => { const r = rollApple(); out.textContent = `Rolled: ${r.label}`; app.apple.outcome(r); });
+  button('Drop an apple', (app) => { out.textContent = app.apple.drop(1) ? 'An apple has landed on a message.' : 'No messages on screen to land on.'; });
+  button('Fire the 23 Enigma', (app) => {
     const r = app.enigma.fire(['BY_REQUEST'], { force: true });
     out.textContent = r?.tilted ? 'The 23 Enigma fired: Discord tilts 23° for 2.3 seconds.'
       : 'The 23 Enigma fired, but the tilt is held still: your system asks for reduced motion and "Respect reduced motion" is on (in the Chaos section).';
   });
-  button('A Principia passage', () => { const p = randomPassage(); showCard(doc, { title: 'Principia Discordia', body: p.text, footer: p.source, ms: 23000 }); });
-  button('Try on the next Look', () => {
+  button('A Principia passage', () => { const p = randomPassage(); showCard(doc, { title: 'Principia Discordia', body: p.text, footer: p.source, ms: 23000 }); }, { needsRun: false });
+  button('Try on the next Look', (app) => {
     const id = nextLook(app.look.current());
     app.look.preview(id, 5 * 60_000);
     out.textContent = `Trying on ${lookById(id)?.name} for 5 minutes.`;
   });
-  button('Back to the season', () => {
+  button('Back to the season', (app) => {
     app.look.endPreview();
     out.textContent = `Back to ${lookById(app.look.current())?.name}.`;
   });
-  button('Toggle Greyface', () => app.toggleGreyface());
+  button('Toggle Greyface', (app) => app.toggleGreyface());
+  if (__ALLOW_NET_UPDATER__) {
+    button('Check for Revelation', async (app) => {
+      out.textContent = 'Asking GitHub…';
+      const r = await app.revelation?.check({ manual: true });
+      out.textContent = r?.text ?? 'No answer.';
+    });
+    button('Install the Revelation', async (app) => {
+      out.textContent = 'Downloading and checking the signature…';
+      const r = await app.revelation?.install();
+      out.textContent = r?.text ?? 'No answer.';
+    });
+  }
   tools.append(bar, out);
   root.append(tools);
   return root;
 }
 
-function row(app, s) {
+function row(app, s, current = () => app) {
   const { doc } = app;
   const value = app.settings[s.id];
   const wrap = el(doc, 'label', { cls: 'bdd-setting' });
@@ -81,7 +105,8 @@ function row(app, s) {
   wrap.append(name);
   let input;
   const err = el(doc, 'div', { cls: 'bdd-setting-error' });
-  const set = (v) => app.updateSetting(s.id, v);
+  // Through the running app if there is one, so the change takes effect; else just saved.
+  const set = (v) => current().updateSetting(s.id, v);
 
   switch (s.type) {
     case 'switch':
@@ -122,7 +147,8 @@ function row(app, s) {
       input = el(doc, 'input', { attrs: { type: 'text', spellcheck: 'false' } });
       input.value = value;
       input.addEventListener('change', () => {
-        try { parseHotkey(input.value); err.textContent = ''; set(input.value); } catch { err.textContent = 'Not a hotkey. Try Ctrl+Shift+5.'; }
+        // updateSetting refuses anything validHotkey does: the saved hotkey stays as it was.
+        err.textContent = set(input.value) ? '' : 'Not a hotkey. It needs Ctrl, Alt or Meta, then one key (or a function key on its own). Try Ctrl+Shift+5.';
       });
       break;
     case 'textarea':

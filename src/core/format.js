@@ -42,7 +42,9 @@ export const EXCLAMATIONS = Object.freeze([
  *   random: injectable RNG for %. so tests can pin it.
  */
 export function formatDdate(dd, fmt = DEFAULT_FORMAT, { holydays, random = Math.random } = {}) {
-  const hol = holydays ?? (dd.holyday ? [dd.holyday] : []);
+  // St. Tib's Day is outside the calendar, holydays included: as in ddate(1), %N stops there and %H
+  // prints nothing, so the default format says what day it is and no more.
+  const hol = holydays ?? (dd.holyday && !dd.isStTibs ? [dd.holyday] : []);
   const tibs = dd.isStTibs;
   let out = '';
   let inBraces = false;

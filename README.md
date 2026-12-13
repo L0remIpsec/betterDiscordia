@@ -14,44 +14,74 @@ A comprehensive and unnecessary Discordian total conversion for BetterDiscord. F
 
 ## Install
 
-1. Copy `dist/betterDiscordia.plugin.js` into your BetterDiscord plugins folder (`%AppData%\BetterDiscord\plugins` on Windows; BetterDiscord's Plugins page has an "Open Plugins Folder" button).
+Each [release](https://github.com/L0remIpsec/betterDiscordia/releases) has two builds of the same plugin. Pick **one**:
+
+| File | For | Network |
+| --- | --- | --- |
+| `betterDiscordia.plugin.js` | Most people | Can keep itself up to date, if you turn **Revelations** on. Off by default |
+| `betterDiscordia-offline.plugin.js` | Purists | No network code in the file at all. Update it by hand |
+
+1. Copy the one you picked into your BetterDiscord plugins folder (`%AppData%\BetterDiscord\plugins` on Windows; BetterDiscord's Plugins page has an "Open Plugins Folder" button). Don't install both: they're the same plugin.
 2. Enable **betterDiscordia** on BetterDiscord's Plugins page.
 3. Open its settings and press **Pineal Scan**. It reports which parts of Discord the plugin can find. Anything at `0` or `MISSING` is a selector in `src/bd/selectors.js` that needs updating for the current Discord build.
 
-**Ctrl+Shift+5** is Return to Greyface: every effect off at once. Press it again to come back.
+**Ctrl+Shift+5** is Return to Greyface: every effect off at once. Press it again to come back. You can change the hotkey in the settings; it has to include Ctrl, Alt or Meta (or be a function key on its own), because the plugin swallows that key everywhere, the message box included.
 
 **Self-protection (0.5.1).** If Discord dies within 23 seconds of the plugin starting, the next start comes up in Greyface instead of crashing again. If the plugin logs 23 errors in 23 seconds, it switches itself to Greyface. Its error log is saved, and the next Pineal Scan shows the previous session's errors. The scan also shows the plugin's scan cost and Discord's memory use.
 
-Client mods break Discord's Terms of Service, so any BetterDiscord plugin carries some account risk. This one never acts on your account: no automatic messages, status changes or API calls. Macros only change text you typed and chose to send.
+Client mods break Discord's Terms of Service, so any BetterDiscord plugin carries some account risk. This one never acts on your account: no automatic messages, status changes or Discord API calls. Macros only change text you typed and chose to send.
+
+### Network and privacy
+
+- **Offline build:** contains no network code. No fetch, no GitHub address, no updater, no signature library. `test/offline.test.js` fails the build otherwise, four ways: the bundler's own list of what went into the file (project source only, and exactly the standard build minus the updater); allowlists over the file's text (which parts of `window`, BdApi and Discord it may name, which elements it may create, where a CSS `url()` may point, which URLs may appear at all); a run of the built file in a page where everything that can reach a network is a tripwire, with every feature poked; and a list of forty known ways to reach a network, each of which the checks must catch. No test can prove a negative about code that is both disguised and never run, so new code still gets read; this one makes an accident very hard.
+- **Standard build:** talks to GitHub and nothing else, over https, and only in two cases. Either **Revelations** (Settings › Chaos) is set to *Tell me* or *Install them*, and then at most once every five hours. Or you press **Check for Revelation**. It asks `api.github.com` for this repo's release list. When installing, it downloads that release's `betterDiscordia.plugin.js` and its `.sig` from `github.com`, which hands the download to one of GitHub's file hosts (`*.githubusercontent.com`). Every address is checked against that list before it is asked for, redirects included; anything else is refused rather than followed. It sends nothing about you; GitHub sees an ordinary request from your computer. With Revelations set to Off, which is the default, it makes no request at all.
+- **Installing is signed.** A Revelation is installed only if its Ed25519 signature checks out against the public key built into your copy. It must also be named betterDiscordia, be the standard build, and be newer than what you're running. A tampered file, another key, a downgrade, an old release offered under a new tag, or the offline build is refused, and your current file stays as it was. The new file is written next to the old one and renamed over it; BetterDiscord then reloads the plugin. The file it replaced is kept beside it as `betterDiscordia.plugin.js.bak`: if a release ever goes wrong, rename that back.
+- **What the signature does not cover.** It guards Revelations, not your plugins folder. Any other plugin can write there, and BetterDiscord's own updater offers "updates" for any plugin whose *file name* matches one in its store, replacing the file with the store's copy, unsigned. betterDiscordia is not in that store. If BetterDiscord ever offers an update for it, that is not this project's release: decline it. This applies to both builds.
+- **Check a download by hand:** each release file has a `.sig` beside it, signed with the same key. The public key is in `src/data/release-key.js`.
 
 ## Build and test
 
 ```
 npm install
-npm run build            # dist/betterDiscordia.plugin.js
-npm test                 # build, then 43 tests
-npm run test:all-zones   # the same in UTC, New York, London, Lord Howe, Chatham and Kathmandu
+npm run build            # both builds: dist/betterDiscordia.plugin.js and dist/betterDiscordia-offline.plugin.js
+npm test                 # build, then 70 tests
+npm run deploy           # build, then copy the standard build into BetterDiscord's plugins folder (it reloads on its own)
+npm run deploy:offline   # the same with the offline build (installed under the same file name, so never both)
+npm run test:all-zones   # the same in UTC, New York, London, Lord Howe, Chatham, Kathmandu and Kiritimati (UTC+14)
 npm run soak             # 30 s of a busy React chat with the plugin on: heap growth and scan cost
 python tools/preview.py  # screenshots of every Look in Chrome (needs: pip install playwright)
 ```
 
 `test/react.crash.test.js` renders a Discord-shaped app with real React 18 and puts it through 43 kinds of re-render under the plugin: edits, deletions, reorders, channel switches, popouts, spinners, and labels and tooltips the Erisian tongue has renamed. It fails on any React or DOM error, on stale decorations, and on a mutation feedback loop.
 
-Node 22. The source is plain ES modules in `src/`. `build.mjs` bundles them with esbuild into one CommonJS file with the BetterDiscord header.
+Node 22. The source is plain ES modules in `src/`. `build.mjs` bundles them with esbuild into two CommonJS files with the BetterDiscord header. The only difference is the compile-time constant `__ALLOW_NET_UPDATER__`: `false` for the offline build, where esbuild drops every branch and module behind it. Tests that import `src/` directly get the same constants from `test/_flags.mjs`.
+
+### Releasing
+
+1. **Once:** `npm run keygen`. This makes the Ed25519 release key. The private key goes to `%USERPROFILE%\.betterDiscordia\release-key.pem` (`~/.betterDiscordia/` elsewhere): your user profile, not the repo and not the project folder around it, which gets zipped, synced and shared with tools. `--key <path>` or `BDD_SIGNING_KEY` puts it somewhere else. To encrypt it, set `BDD_KEY_PASSPHRASE` or run `npm run keygen -- --passphrase` to be asked; `npm run sign` then needs the same passphrase (from the variable, or it asks). Without one the file is plain, and on Windows only its location protects it. The public key is written into `src/data/release-key.js`. Back the private key up offline. Anyone who has it can sign updates that every auto-updating copy will install. Lose it, and those copies can only be updated by hand.
+   keygen never replaces a key: not a private key that exists, and not a public key already in `src/data/release-key.js` just because the private half isn't on this machine (a new pair would lock every installed copy out of updates). `--restore-public` rewrites the public half from the private key you have; `--rotate` starts over on purpose.
+2. Bump `version` in `package.json`, then `npm test`.
+3. `npm run sign`. This builds both files and checks that the key matches the one compiled in, and that each file's version and flavour are right. Then it writes `betterDiscordia.plugin.js.sig` and `betterDiscordia-offline.plugin.js.sig` in `dist/`.
+4. Make a GitHub release tagged `v<version>`, and attach all four files from `dist/`. Pre-releases count: Revelations reads the release list, not just "Latest", and picks the highest version that isn't a draft.
+
+Until step 1 has been done, the standard build can only *tell* people about a Revelation; it never installs anything it can't verify.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `src/core/` | Pure logic, no DOM: calendar (`ddate.js`), format strings (`format.js`), holydays, ODD#, macros, the Apple Table, the Law of Fives prover, omens, escalation, fnord placement, intensity gating, which Look when (`looks.js`), translation (`lexicon.js`) |
+| `src/core/` | Pure logic, no DOM: calendar (`ddate.js`), format strings (`format.js`), holydays, ODD#, macros, the Apple Table, the Law of Fives prover, omens, escalation, fnord placement, intensity gating, which Look when (`looks.js`), translation (`lexicon.js`), versions and release picking (`revelation.js`) |
 | `src/data/` | Whollydays, 25 passages from the Principia checked against the PDF, the six Looks (`looks.js`) and the Erisian dictionary (`lexicon.js`) |
 | `src/bd/selectors.js` | Every guess about Discord's DOM, in one file, including where the Looks put their ornaments (`THEME_SEL`) |
 | `src/bd/tongue.js` | The Erisian tongue: renames Discord's labels in place and puts them back |
+| `src/bd/revelation.js` | Revelations: the optional, signed updater. Standard build only; compiled out of the offline build |
+| `src/data/release-key.js` | The public half of the release signing key (written by `npm run keygen`) |
 | `src/bd/env.js` | The only code that touches BdApi or Discord's webpack; a missing API turns one feature off, not the plugin |
 | `src/bd/surfaces.js` | Decorations on Discord's DOM (timestamps, fnords, badges, Pope Cards, Sacred Chao…) |
 | `src/bd/features.js` | Effects, daemons, composer hooks, the Apple, hotkeys, prover, title, banner, panel widget |
 | `src/bd/app.js` | Wiring, the MutationObserver, the 5-second tick, Greyface, Pineal Scan |
 | `src/ui/` | CSS, the theme builder (`theme.js`: a Look → one stylesheet), the Sacred Chao SVG, cards, the settings panel |
+| `scripts/` | `keygen`, `sign` and `deploy` (see *Releasing*) |
 | `tools/` | `mock-discord.html` and `preview.py`, for screenshots of the Looks; not part of the plugin |
 | `test/` | Core tests, plus `discord.smoke.test.js`, which loads the built plugin into a fake Discord page (jsdom) with a fake BdApi |
 | `docs/` | Pages 00034 (calendar), 00035 and 00036 (Pope Card) rendered from the Principia PDF |
@@ -60,11 +90,38 @@ Node 22. The source is plain ES modules in `src/`. `build.mjs` bundles them with
 
 It never edits or removes Discord's own nodes. It hides them with a `data-bdd-hidden` attribute (tagged with which surface hid it) and puts its own node beside them. Text it does change, such as unread badges and "is typing…", is changed in place and restored on stop. One MutationObserver, batched per animation frame, finds new nodes. A full rescan runs every 5 seconds (Law of Fives). Every surface is idempotent, so rescanning changes nothing. `stop()` removes every node, style, patch, subscription, listener and timer. The smoke test checks that.
 
+## 0.7.0
+
+- **Two builds.** A standard build, with optional Revelations (updates from GitHub, signed, off by default), and an offline build with no network code at all. See *Install* and *Network and privacy*.
+- **`npm run deploy`** copies a fresh build straight into BetterDiscord's plugins folder. **`npm run keygen`** and **`npm run sign`** set up and use the release signing key.
+- **Fixed:** a settings panel that outlived its plugin could repaint every decoration with nothing left to remove it. This happened when BetterDiscord reloaded the plugin while its settings were open, or when the console or another plugin manager opened the settings of a disabled plugin. A stopped plugin now paints nothing. Its panel saves settings and points you to enabling it, and a panel left open across a reload acts on the new copy. (Found by an outside review.)
+- **Saved settings are checked** when they load, and every change is checked again. A hand-edited value that isn't valid for its setting falls back to the default; the colour setting accepts only `#rrggbb`. (Also from the review.)
+- Fixed a ~1-in-28 test flake (the Golden Apple's feature flip could switch off the Looks just before the "new Look" outcome was tested).
+
+**From the pre-release audit:**
+
+- **Release key.** It now lives in your user profile by default, can be passphrase-protected, and `npm run keygen` can no longer replace a published public key by accident (see *Releasing*).
+- **Revelations.** Only GitHub's hosts are contacted, each redirect is checked before it is followed, and the 2 MB limit counts bytes and stops the download. A plugin stopped mid-check or mid-download finishes nothing. A release that is already installed is not downloaded again every five hours. A failed install leaves no temp file; a successful one leaves the previous file as `.bak`.
+- **The offline promise** is now held by four kinds of check instead of a list of fifteen words (see *Network and privacy*).
+- **The Erisian tongue** no longer misses labels that arrive in a very large render (over 150 changed nodes in one frame), leaves chosen names alone, and no longer hails Eris twice on a welcome message.
+- **A stopped plugin leaves nothing behind:** no CSS variable on `<html>`, no classes re-added by an effects refresh that was already queued, no safe-start card arriving late.
+- **The Greyface hotkey** must include Ctrl, Alt or Meta (or be a function key). "g" used to be accepted, and then could never be typed again.
+- **Saved state** is checked like saved settings: a damaged state file no longer stops the plugin from starting.
+- **Macros** treat as code exactly what Discord shows as code, double-backtick spans included, and their expansions can't ping: `@everyone` in a whollyday name or title goes out as text.
+- **Calendar.** On St. Tib's Day the default format no longer adds "Celebrate St. Tib's Day": as in ddate(1), `%N` stops there and `%H` is empty. `parseODD` reads the `Tib3194` dates `buildODD` writes.
+- **ODD# ranks.** 3rd Degree is now `3,iii` and 4th `4,iv` (they were `5,iv`, the Principia's own example, and `4,iii`). Settings saved with the old codes are carried over; either still works as a self-designated rank string.
+- **Found in the first live run:** Discord no longer exports its Dispatcher where a key lookup finds it, so the 23 Enigma had stopped watching messages and Eristic Escalation had stopped counting (the Pineal Scan said `Dispatcher MISSING`). It is now taken from a Flux store the plugin already has. In the settings window, one long line of the Pineal Scan no longer pushes the tool buttons off the edge: the scan scrolls in its own box, can be dragged taller, and its text can be selected. **Copy scan to clipboard** (was "Copy the scan") confirms with a toast. The scan's sidebar-colour line now looks through see-through layers and says whether the Look's colour was taken. The ddate on a date divider has a background of its own, so the divider's rule no longer runs through the text.
+- **Tests.** The fake-Discord test no longer fails at UTC+14, on 29 February, or from 2027 on (it had the YOLD written in); the updater's fake BetterDiscord now follows redirects the way the real one does.
+
+## 0.6.2
+
+- New macro **`{pope}`**: sends the Pope Card from the Principia (page 00036) as a quote block, with a big POPE heading, your POEE title and name, today's ddate, and a fresh ODD# as its serial number. If you type it mid-sentence, it moves onto lines of its own (a quote block only works from the start of a line). Markdown characters in your name are escaped. Like the other macros, it's left alone inside `code`.
+
 ## 0.6.1
 
 - The holyday banner's × works in the desktop app. The banner sat over Discord's window-drag strip at the top of the window, where Electron swallows clicks; everything the plugin draws is now marked as not part of that strip.
 - The 23 Enigma tilt now turns there *and back* (it used to snap back), and says so when it's held still because your system asks for reduced motion. The Pineal Scan has a 23 Enigma section: whether it's watching messages, whether the tilt is allowed, and when it last fired and why. **Fire the 23 Enigma** in the settings panel reports what happened.
-- **Copy the scan** in the settings panel copies the Pineal Scan to the clipboard.
+- **Copy scan to clipboard** in the settings panel copies the Pineal Scan to the clipboard, and says so in a toast.
 
 ## The total conversion (0.6.0)
 
@@ -101,13 +158,13 @@ About 170 of Discord's interface labels, renamed (163 exact labels and 11 patter
 | User Settings / Appearance / Keybinds | The Bureaucracy / Apparent Order / Incantations |
 | Message #general | Commit an act of Discord in #general |
 | NEW | FNORD |
-| Cancel / Save / Okay | Abandon / Enshrine / Hail Eris |
+| Cancel / Save / Okay | Abandon (Cancel) / Enshrine / Hail Eris |
 
-**House rule:** anything destructive, account-related, money-related or safety-related keeps Discord's word in brackets: *Excommunicate Message (Delete)*, *Defenestrate (Log Out)*, *Report to Greyface (Report Message)*, *Tithes (Billing)*, *Excommunicated (Blocked)*. A test enforces it. Accessibility and Family Center keep their plain names.
+**House rule:** anything destructive, account-related, money-related or safety-related keeps Discord's word in brackets: *Excommunicate Message (Delete)*, *Defenestrate (Log Out)*, *Report to Greyface (Report Message)*, *Tithes (Billing)*, *Excommunicated (Blocked)*, *My Papal Dossier (My Account)*. So do the two answers to "are you sure?", *Abandon (Cancel)* and *So It Is Written (Confirm)*. A test enforces the rule itself, on every entry in the dictionary, not a list of examples. Accessibility and Family Center keep their plain names.
 
-Only whole labels match, exactly and case-sensitively, so prose is never changed. Never touched: message text, embeds and attachments, the message box and anything editable, inputs, code, and the plugin's own nodes. Screen-reader labels (`aria-label`) stay plain unless you switch **Rename screen-reader labels too** on. Ctrl+Shift+5 (Greyface) puts every plain word back at once.
+Only whole labels match, exactly and case-sensitively, so prose is never changed. Never touched: message text, embeds and attachments, the message box and anything editable, inputs, code, and the plugin's own nodes. (The grey placeholder an empty box shows, such as "Search *server*", is Discord's label and is renamed; what you type into the box is not.) Screen-reader labels (`aria-label`) stay plain unless you switch **Rename screen-reader labels too** on. Ctrl+Shift+5 (Greyface) puts every plain word back at once.
 
-One side effect, entirely in keeping: a channel or person named exactly like a Discord button (a channel called "Events", say) is renamed too.
+Names people chose are left alone too: a user, role or channel called "Friends", "Members" or "Events" keeps its name (0.7.0; before, it was renamed like the button). The tongue tells them apart by Discord's class names (`username_…`, `roleName_…`, `channelName_…`, `topic_…` and so on) and by list rows named for an ID. The two category names Discord gives every new server, "Text Channels" and "Voice Channels", are still renamed. Those are guesses about Discord's markup, like every selector here; where one misses, a name that matches a label exactly is still renamed on screen, never in what is sent.
 
 ## Features
 
@@ -122,7 +179,7 @@ All 35 are on at install, at Eristic Intensity 5.
 | 5 | Julian / Gregorian orthodoxy | 1 | setting |
 | 6 | Holyday banner and accent | 2 | own banner |
 | 7 | ODD# button and "Copy as Official Discordian Document" | 2 | chat bar DOM, BdApi.ContextMenu |
-| 8 | Macros `{ddate}` `{yold}` `{odd}` `{holyday}` `{hail}` | 2 | Patcher on sendMessage / editMessage |
+| 8 | Macros `{ddate}` `{yold}` `{odd}` `{holyday}` `{hail}` `{pope}` | 2 | Patcher on sendMessage / editMessage |
 | 9 | Pope Cards (yours shows your title) | 2 | popout DOM |
 | 10 | Sacred Chao on Home and spinners | 3 | DOM |
 | 11 | Fnords, invisible; "See the fnords" | 3 | DOM, at seams between Discord's nodes |

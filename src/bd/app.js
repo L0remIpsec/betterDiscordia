@@ -4,7 +4,9 @@
  */
 import { createEnv, NAME } from './env.js';
 import { SEL, THEME_SEL } from './selectors.js';
+import { validSetting, validState } from './settings.js';
 import { createTongue } from './tongue.js';
+import { revelation } from './revelation.js';
 import { lookById } from '../data/looks.js';
 import { loadSettings, saveSettings, parseHotkey } from './settings.js';
 import { ALL_SURFACES } from './surfaces.js';
@@ -19,16 +21,18 @@ import { showCard } from '../ui/card.js';
 import { isOurs } from '../ui/dom.js';
 import { buildPanel } from '../ui/panel.js';
 
-const PERSISTED = ['greyface', 'appleDay', 'showerDay', 'earlyApple', 'popeTitle', 'stTibsDay', 'bannerDismissed', 'welcomed', 'lookAnnounced'];
+const PERSISTED = ['greyface', 'appleDay', 'showerDay', 'earlyApple', 'popeTitle', 'stTibsDay', 'bannerDismissed', 'welcomed', 'lookAnnounced', 'revelation'];
 
 export function createApp(api = globalThis.BdApi, { win = globalThis, now = () => Date.now() } = {}) {
   const env = createEnv(api, win);
   const doc = win.document;
-  const app = { env, doc, win, now, renderKey: 0, NAME };
+  const app = { env, doc, win, now, renderKey: 0, catchUps: 0, NAME };
 
   app.settings = loadSettings(env);
-  const saved = env.load('state', {}) ?? {};
-  app.state = { greyface: false, overrides: {}, escalation: { guilds: {} }, ...Object.fromEntries(PERSISTED.filter((k) => k in saved).map((k) => [k, saved[k]])) };
+  // Saved state is a JSON file anyone can edit, like the settings: anything of the wrong shape is dropped, not trusted.
+  const raw = env.load('state', {});
+  const saved = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  app.state = { greyface: false, overrides: {}, escalation: { guilds: {} }, ...Object.fromEntries(PERSISTED.filter((k) => k in saved && validState(k, saved[k])).map((k) => [k, saved[k]])) };
   app.persist = () => env.save('state', Object.fromEntries(PERSISTED.map((k) => [k, app.state[k]])));
   let hotkey = parseHotkey(app.settings.greyface_hotkey);
   app.hotkey = (e) => hotkey(e);
@@ -89,6 +93,9 @@ export function createApp(api = globalThis.BdApi, { win = globalThis, now = () =
     keys: F.keys(app), prover: F.prover(app), title: F.title(app), banner: F.banner(app), widget: F.widget(app),
     look: F.look(app),
   };
+  // Standard build only. In the offline build this line, the module and its signature library are compiled out.
+  if (__ALLOW_NET_UPDATER__) features.revelation = revelation(app);
+  app.revelation = features.revelation ?? null;
   app.look = features.look;
   app.widget = features.widget;
   // Coalesced: a storm of deletions or Apple outcomes recomputes effects once per frame, not once per event.
@@ -96,7 +103,8 @@ export function createApp(api = globalThis.BdApi, { win = globalThis, now = () =
   app.refreshEffects = () => {
     if (fxQueued) return;
     fxQueued = true;
-    (win.requestAnimationFrame ?? ((f) => win.setTimeout(f, 16)))(() => { fxQueued = false; env.safe('Effects', () => fx.tick()); });
+    // Queued before a stop, run after it: do nothing, or the classes and variables stop() just removed come back for good.
+    (win.requestAnimationFrame ?? ((f) => win.setTimeout(f, 16)))(() => { fxQueued = false; if (app.started) env.safe('Effects', () => fx.tick()); });
   };
 
   // --- surfaces ----------------------------------------------------------
@@ -107,7 +115,13 @@ export function createApp(api = globalThis.BdApi, { win = globalThis, now = () =
   const scanAll = (root) => {
     for (const s of surfaces) if (wasOn.get(s)) env.safe(`Surface ${s.id}`, () => s.scan(root, app));
   };
+  // True only between start() and stop(). A settings panel can outlive the app it was built for
+  // (BetterDiscord reloads the plugin when its file changes; the console or another plugin manager
+  // can open the panel of a disabled plugin), and nothing may paint Discord from a stopped app,
+  // because no stop() would ever come to clean it up.
+  app.started = false;
   app.reconcile = () => {
+    if (!app.started) return;
     for (const s of surfaces) {
       const on = surfaceOn(s);
       if (!on && wasOn.get(s)) env.safe(`Surface ${s.id}`, () => s.clear(app));
@@ -130,9 +144,18 @@ export function createApp(api = globalThis.BdApi, { win = globalThis, now = () =
   app.stats = { flushes: 0, totalMs: 0, maxMs: 0, deferred: 0, since: now() };
   const flush = () => {
     scheduled = false;
+    if (!app.started) { pending.clear(); return; }
     const t0 = clock();
-    const roots = pending.size > 150 ? [doc.body] : Array.from(pending);
+    let roots = Array.from(pending);
     pending.clear();
+    if (roots.length > 150) {
+      // A big render. Drop every root that sits inside another one; if that still leaves too many,
+      // rescan the page once. catchUps tells a surface that skips repeat whole-page walks (the
+      // tongue) that this one is no repeat: it holds nodes nobody has looked at yet.
+      const set = new Set(roots);
+      roots = roots.filter((r) => { for (let p = r.parentElement; p; p = p.parentElement) if (set.has(p)) return false; return true; });
+      if (roots.length > 150) { roots = [doc.body]; app.catchUps++; }
+    }
     for (let i = 0; i < roots.length; i++) {
       if (roots[i].isConnected) scanAll(roots[i]);
       if (clock() - t0 > 8 && i < roots.length - 1) { // stay under half a frame; finish next frame
@@ -189,6 +212,7 @@ export function createApp(api = globalThis.BdApi, { win = globalThis, now = () =
 
   // --- Greyface ----------------------------------------------------------
   app.toggleGreyface = () => {
+    if (!app.started) return;
     app.state.greyface = !app.state.greyface;
     app.persist();
     app.reconcile();
@@ -201,13 +225,16 @@ export function createApp(api = globalThis.BdApi, { win = globalThis, now = () =
 
   // --- settings ----------------------------------------------------------
   app.updateSetting = (id, value) => {
+    if (!validSetting(id, value)) return false;
     app.settings = { ...app.settings, [id]: value };
     saveSettings(env, app.settings);
     if (id === 'greyface_hotkey') hotkey = parseHotkey(value);
-    if (id === 'apple_of_discord_hue') env.addStyle('main', css({ hue: value }));
+    if (id === 'apple_of_discord_hue' && app.started) env.addStyle('main', css({ hue: value }));
     app.rerender();
+    return true;
   };
-  app.panel = () => buildPanel(app);
+  /** @param {{ live?: () => object|null }} [opts] live: the plugin's running app, looked up at each use */
+  app.panel = (opts) => buildPanel(app, opts);
 
   // --- diagnostics: the Pineal Scan --------------------------------------
   app.pinealScan = () => {
@@ -246,11 +273,40 @@ export function createApp(api = globalThis.BdApi, { win = globalThis, now = () =
     for (const [k, sel] of Object.entries(THEME_SEL)) lines.push(`  ${k.padEnd(18)} ${String(doc.querySelectorAll(sel).length).padStart(4)}`);
     if (lk) {
       // Colours go through Discord's own variables; this shows whether Discord's sidebar actually took one.
+      // The sidebar is often see-through, with the colour painted on something around it: report the first
+      // background actually painted at or above it, and say whether it is the Look's.
       const side = doc.querySelector(THEME_SEL.sidebar);
-      const got = side ? win.getComputedStyle?.(side)?.backgroundColor : null;
-      lines.push(`  sidebar colour     ${got ?? 'no sidebar on screen'}${got ? `, the Look wants ${lk.palette.base}` : ''}`);
+      const clear = (c) => !c || c === 'transparent' || /^rgba\(\s*0,\s*0,\s*0,\s*0\s*\)$/.test(c);
+      let got = null;
+      let painter = null;
+      for (let n = side; n && !got; n = n.parentElement) { const c = win.getComputedStyle?.(n)?.backgroundColor; if (!clear(c)) { got = c; painter = n; } }
+      const rgb = (hex) => (/^#[0-9a-f]{6}$/i.test(hex) ? `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})` : hex);
+      const want = rgb(lk.palette.base);
+      // Newer Discord leaves the sidebar see-through over the app frame, which the Look paints in its floor colour, not its base.
+      const taken = ['base', 'floor', 'raised', 'chat'].find((k) => rgb(lk.palette[k]) === got);
+      const named = (n) => `<${n.tagName.toLowerCase()}${n.id ? `#${n.id}` : ''}${typeof n.className === 'string' && n.className.trim() ? `.${n.className.trim().split(/\s+/)[0]}` : ''}>`;
+      // Which element the colour was read from matters: if it is the page itself, nothing nearer is painted
+      // and the reading says little about the sidebar (its colour may sit on a child or a layer beside it).
+      const where = !painter || painter === side ? '' : painter === doc.body || painter === doc.documentElement ? ', read from the page itself (nothing nearer is painted, so this says little)' : `, painted by ${named(painter)} around it`;
+      lines.push(`  sidebar colour     ${!side ? 'no sidebar on screen' : !got ? 'nothing painted behind the sidebar' : `${got}${where}: ${taken ? `the Look's ${taken} colour, taken` : `not one of the Look's (its sidebar colour is ${want})`}`}`);
+      // Do the Look's variables reach the sidebar at all? Set here but a different colour above = Discord paints it from a variable the Look doesn't set.
+      if (side) {
+        const cs = win.getComputedStyle?.(side);
+        lines.push(`  its variables      ${['--background-base-lower', '--background-secondary', '--bg-base-secondary'].map((v) => `${v}: ${cs?.getPropertyValue?.(v)?.trim() || 'unset'}`).join(', ')}`);
+      }
     }
     lines.push(`  Erisian tongue     ${app.active('erisian_tongue') ? `${app.tongue.stats.renamed} labels renamed this session` : 'off'}`);
+    if (__ALLOW_NET_UPDATER__ && app.revelation) {
+      const r = app.revelation.status();
+      const when = (t) => (t ? `${Math.round((app.now() - t) / 60000)} min ago` : 'never');
+      lines.push('', 'Revelations (updates):');
+      lines.push(`  mode               ${r.mode}${r.mode === 'off' ? ' (nothing is fetched)' : ', at most every 5 hours'}`);
+      lines.push(`  running            ${r.current} (standard build), from github.com/${r.repo}`);
+      lines.push(`  release key        ${r.keyed ? 'compiled in: signed releases can be installed' : 'none: can tell you about releases, never install them'}`);
+      lines.push(`  last check         ${when(r.lastCheck)}${r.last ? `: ${r.last.text}` : ''}`);
+    } else {
+      lines.push('', 'Revelations (updates): this build has no network code at all.');
+    }
     if (app.safeStart) lines.push('', 'Started in Greyface: the previous start did not survive 23 seconds.');
     const show = (title, log) => {
       if (!log.length) return;
@@ -273,9 +329,11 @@ export function createApp(api = globalThis.BdApi, { win = globalThis, now = () =
   const onError = (e) => { if (ours(e.error) || ours(e.filename)) env.pineal('Uncaught', e.error ?? e.message, { quiet: true }); };
   const onRejection = (e) => { if (ours(e.reason)) env.pineal('Uncaught (async)', e.reason, { quiet: true }); };
   let bootTimer = null;
+  let safeTimer = null;
 
   // --- lifecycle ---------------------------------------------------------
   app.start = () => {
+    app.started = true;
     // Safe start: if the last start never reached 23 seconds (Discord crashed, froze or closed),
     // come up in Greyface rather than risk a crash loop.
     const booting = env.load('booting', null);
@@ -285,7 +343,7 @@ export function createApp(api = globalThis.BdApi, { win = globalThis, now = () =
     if (app.safeStart && !app.state.greyface) {
       app.state.greyface = true;
       app.persist();
-      win.setTimeout(() => showCard(doc, {
+      safeTimer = win.setTimeout(() => app.started && showCard(doc, {
         kind: 'warning', title: 'betterDiscordia started in Greyface',
         body: "Discord didn't survive the plugin's last start, so everything is off for now.",
         footer: `${app.settings.greyface_hotkey} to try Chaos again. The Pineal Scan shows what went wrong.`, ms: 0,
@@ -314,8 +372,10 @@ export function createApp(api = globalThis.BdApi, { win = globalThis, now = () =
   };
 
   app.stop = () => {
+    app.started = false;
     win.clearInterval(ticker); ticker = null;
     win.clearTimeout(bootTimer); bootTimer = null;
+    win.clearTimeout(safeTimer); safeTimer = null;
     env.save('booting', null); // a clean stop is not a crash
     win.removeEventListener('error', onError);
     win.removeEventListener('unhandledrejection', onRejection);
