@@ -63,7 +63,8 @@ const FORBIDDEN = [
   [/\bImage\b/, 'Image'], [/\bAudio\b/, 'Audio'], [/\.open\b|\bopen\s*\(/, 'window.open'],
   [/\blocation\??\s*\.\s*(href|assign|replace|reload)\b/, 'navigation'],
   [/\.(src|srcset|href|action|formAction|poster|codeBase|ping|background)\s*=(?!=)/, 'a property that loads a URL being set'],
-  [/Attribute(NS)?\(\s*([^,()]*,\s*)?["'`](src|srcset|href|xlink:href|action|formaction|poster|ping|background|codebase|srcdoc|data)["'`]/, 'an attribute that loads a URL'],
+  // Setting one loads; reading one (getAttribute) does not.
+  [/\b(set|toggle)Attribute(NS)?\(\s*([^,()]*,\s*)?["'`](src|srcset|href|xlink:href|action|formaction|poster|ping|background|codebase|srcdoc|data)["'`]/, 'an attribute that loads a URL being set'],
   [/\battrs:\s*\{[^}]*\b(src|srcset|href|action|formaction|poster|ping|background|codebase|srcdoc)\b["'`]?\s*:/, 'an attribute that loads a URL, through el()'],
   [/<\s*(img|image|script|link|iframe|frame|object|embed|video|audio|source|track|use|feImage|form|base|meta|a)\b/i, 'markup for an element that loads a URL'],
   [/@import|@font-face|@namespace|image-set\s*\(/i, 'CSS that loads'],
@@ -79,7 +80,9 @@ const ALLOWED = [
     ['Data', 'Data.load', 'Data.save', 'DOM.addStyle', 'DOM.removeStyle', 'UI.showToast', 'Webpack.getByKeys', 'Webpack.getStore', 'Patcher', 'Patcher.unpatchAll', 'ContextMenu', 'ContextMenu.patch']],
   ['a part of window', /\bwin\??\.([A-Za-z_$][\w$]*)/g,
     ['DiscordNative', 'MutationObserver', 'addEventListener', 'removeEventListener', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame',
-      'console', 'document', 'getComputedStyle', 'innerHeight', 'location', 'matchMedia', 'navigator', 'performance']],
+      'console', 'document', 'getComputedStyle', 'innerHeight', 'location', 'matchMedia', 'navigator', 'performance',
+      // The three event classes the ODD# button hands text to the message box with. Events go to an element on the page; none of them loads or sends.
+      'InputEvent', 'ClipboardEvent', 'DataTransfer']],
   ['a global', /\b(?:globalThis|window|self)\??\.([A-Za-z_$][\w$]*)/g, ['BdApi', 'location']],
   ['a part of navigator', /\bnavigator\??\.([A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)?)/g, ['clipboard.writeText']],
   ['a part of DiscordNative', /\bDiscordNative\??\.([A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)?)/g, ['clipboard', 'clipboard.copy']],

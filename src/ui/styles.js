@@ -3,6 +3,8 @@
  * All CSS in one place. Spacing in multiples of 5 px, as is proper.
  */
 export function css({ hue = '#ffd700' } = {}) {
+  // The hue is checked when settings load and on every change. Checked once more here, where it becomes CSS.
+  if (!/^#[0-9a-f]{6}$/i.test(hue)) hue = '#ffd700';
   return `
 :root { --bdd-hue: ${hue}; --bdd-red: #ff0055; --bdd-rot: 0deg; --bdd-skew: 0deg; --bdd-desat: 0; }
 [data-bdd-hidden] { display: none !important; }

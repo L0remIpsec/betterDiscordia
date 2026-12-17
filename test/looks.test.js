@@ -8,6 +8,8 @@ import { toErisian } from '../src/core/ddate.js';
 import { translate, OUTPUTS } from '../src/core/lexicon.js';
 import { EXACT, PATTERNS } from '../src/data/lexicon.js';
 import { createTongue } from '../src/bd/tongue.js';
+import { ownProfile } from '../src/bd/surfaces.js';
+import { css } from '../src/ui/styles.js';
 
 // ---- colour maths for the contrast checks (WCAG 2.x) ----
 const rgb = (c) => {
@@ -144,6 +146,10 @@ test('the Erisian tongue: words', () => {
     assert.equal(translate(once), null, `"${label}" → "${once}" → again`);
   }
   assert.equal(translate('Welcome to #general!'), 'Welcome to #general! Hail Eris!');
+  assert.equal(translate('Nitro Home'), 'Five Tons of Flax (Nitro Home)');
+  assert.equal(translate('new'), 'fnord', 'the sidebar pill: Discord writes "new" and its stylesheet capitalises it');
+  assert.equal(translate('New'), null, 'a label that only says "New" is left alone');
+  assert.equal(translate('NEW'), 'FNORD');
 });
 
 test('the Erisian tongue keeps Discord’s word on anything that matters', () => {
@@ -355,4 +361,42 @@ test('the tongue renames an empty editor’s placeholder and nothing else in it'
   t.clear();
   assert.equal(holder().textContent, 'Search Cabal', 'put back on stop or Greyface');
   dom.window.close();
+});
+
+test('a Pope Card knows whose profile is open', () => {
+  const me = { id: '123456789012345678', username: 'thraxx', globalName: 'Dr. Thraxx' };
+  const other = '876543210987654321';
+  const dom = new JSDOM('<!doctype html><body></body>');
+  const { document } = dom.window;
+  const profile = (html) => { const d = document.createElement('div'); d.innerHTML = html; document.body.append(d); return d; };
+  const avatar = (id) => `<img src="https://cdn.discordapp.com/avatars/${id}/a1b2c3.webp?size=80">`;
+  const plain = '<img src="https://cdn.discordapp.com/embed/avatars/3.png">';
+  // Your own profile, with an avatar of your own
+  assert.equal(ownProfile(profile(`${avatar(me.id)}<span>Dr. Thraxx</span><span>thraxx</span>`), me), true);
+  // ... with a server avatar
+  assert.equal(ownProfile(profile(`<img src="https://cdn.discordapp.com/guilds/111222333444555666/users/${me.id}/avatars/ff00.webp">`), me), true);
+  // ... with a default avatar: there is no ID in it, so your username decides
+  assert.equal(ownProfile(profile(`${plain}<h2>Dr. Thraxx</h2><span class="userTag_x">thraxx</span>`), me), true);
+  assert.equal(ownProfile(profile(`${plain}<span>@Thraxx</span>`), me), true, 'with an @, in any case');
+  // Somebody else's profile that shows your avatar further down (you share a voice channel): theirs, not yours
+  assert.equal(ownProfile(profile(`${avatar(other)}<span>Hung Mung</span><div class="voice_v">${avatar(me.id)}<span>Dr. Thraxx</span></div>`), me), false);
+  // ... or names you: their main avatar has already said whose profile it is
+  assert.equal(ownProfile(profile(`${avatar(other)}<span>thraxx</span>`), me), false);
+  // Somebody else with a default avatar, whose bio talks about you
+  assert.equal(ownProfile(profile(`${plain}<span>hungmung</span><p>thraxx owes me five tons of flax</p>`), me), false);
+  // The plugin's own nodes don't count, and nothing breaks without a user
+  assert.equal(ownProfile(profile(`${plain}<div class="bdd"><span>thraxx</span>${avatar(me.id)}</div>`), me), false);
+  assert.equal(ownProfile(profile(avatar(me.id)), null), false);
+  assert.equal(ownProfile(profile(plain), { id: me.id }), false);
+  dom.window.close();
+});
+
+test('the hue is checked where it becomes CSS', () => {
+  assert.match(css({ hue: '#ff0055' }), /--bdd-hue: #ff0055;/);
+  for (const bad of ['red; } body { display: none', '#fff', 'url(//example.org/x)', '', null, 5, '#ffd70g']) {
+    const sheet = css({ hue: bad });
+    assert.match(sheet, /--bdd-hue: #ffd700;/, `${JSON.stringify(bad)} falls back to gold`);
+    assert.doesNotMatch(sheet, /display: none(?! !important)|example\.org/, JSON.stringify(bad));
+  }
+  assert.match(css(), /--bdd-hue: #ffd700;/);
 });

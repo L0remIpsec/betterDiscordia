@@ -44,7 +44,7 @@ Client mods break Discord's Terms of Service, so any BetterDiscord plugin carrie
 ```
 npm install
 npm run build            # both builds: dist/betterDiscordia.plugin.js and dist/betterDiscordia-offline.plugin.js
-npm test                 # build, then 70 tests
+npm test                 # build, then 75 tests
 npm run deploy           # build, then copy the standard build into BetterDiscord's plugins folder (it reloads on its own)
 npm run deploy:offline   # the same with the offline build (installed under the same file name, so never both)
 npm run test:all-zones   # the same in UTC, New York, London, Lord Howe, Chatham, Kathmandu and Kiritimati (UTC+14)
@@ -89,6 +89,15 @@ Until step 1 has been done, the standard build can only *tell* people about a Re
 ## How it decorates without breaking React
 
 It never edits or removes Discord's own nodes. It hides them with a `data-bdd-hidden` attribute (tagged with which surface hid it) and puts its own node beside them. Text it does change, such as unread badges and "is typing…", is changed in place and restored on stop. One MutationObserver, batched per animation frame, finds new nodes. A full rescan runs every 5 seconds (Law of Fives). Every surface is idempotent, so rescanning changes nothing. `stop()` removes every node, style, patch, subscription, listener and timer. The smoke test checks that.
+
+## 0.7.1
+
+- **The ODD# button types into the message box again.** Discord no longer exports the module the plugin used for that where a key lookup finds it, so the button had been copying to the clipboard instead. It now hands the ODD# to the box as typed input, or failing that as a paste, so the editor puts it in itself, where your cursor was. It checks that the text arrived, and copies only if it did not.
+- **Pope Cards are back, and know whose profile is open.** Discord renamed the containers of its profiles, and since then no card had been placed on any of them. The cards now hold on to the plain class names Discord keeps there for themes, on the popout and on the full profile. Your title used to appear wherever your ID turned up in a profile's markup: on someone else's profile if you shared a voice channel with them, and not on your own if you had a default avatar. The profile's main avatar now decides, and with a default avatar, your username.
+- **The Pineal Scan's "previous session" is the previous session.** An old error stayed listed for days, because the saved log was only rewritten when a new error came along. It is now emptied at each start, once it has been read.
+- **The tongue** renames "Nitro Home" and the "New" pills beside it.
+- The Apple of Discord hue is checked once more at the point where it becomes CSS.
+- The first release that a 0.7.0 with Revelations switched on can find and install by itself.
 
 ## 0.7.0
 

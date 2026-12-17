@@ -2,7 +2,7 @@
  * @name betterDiscordia
  * @author Thraxx
  * @description A comprehensive and unnecessary Discordian total conversion: five seasonal Looks, the Erisian tongue, ddate everywhere, Official Discordian Document numbers, fnords, the Golden Apple and 29 other things nobody needed. Offline build: contains no network code at all. Hail Eris.
- * @version 0.7.0
+ * @version 0.7.1
  * @flavor offline
  * @source https://github.com/L0remIpsec/betterDiscordia
  * @license Kopyleft (All Rites Reversed)
@@ -182,15 +182,52 @@ function createEnv(api = globalThis.BdApi, win = globalThis) {
         return !1;
       }
     },
-    /** Insert text into the chat box, or fall back to the clipboard. */
-    async insertText(text) {
-      let cd = env.componentDispatch();
-      try {
-        if (cd?.dispatchToLastSubscribed)
-          return cd.dispatchToLastSubscribed("INSERT_TEXT", { plainText: text, rawText: text }), "inserted";
-      } catch {
+    /**
+     * Put text into the chat box, and make sure it got there. In order: Discord's own INSERT_TEXT (if
+     * its ComponentDispatch can still be found by key; lately it can't), the text handed to the box as
+     * typed input, the text handed to it as a paste, and last the clipboard. Each try is checked: the
+     * text has to show up in the box, or the next way is tried.
+     *
+     * Nothing here writes into the box's DOM. Discord's editor keeps its own copy of what is in the box,
+     * and text put in behind its back (execCommand does that) shows but is never sent. The two events
+     * are what the editor itself listens for, so it does the inserting, where the cursor was.
+     * @param {{ near?: Element }} [opts] near: something in the same form as the box, such as the button that was pressed
+     */
+    async insertText(text, { near } = {}) {
+      let box = (near?.closest?.("form") ?? doc).querySelector?.('[role="textbox"][contenteditable="true"]') ?? null, want = text.trim(), count = () => box?.isConnected && want ? box.textContent.split(want).length - 1 : -1, before = count(), arrived = async () => {
+        for (let i = 0; i < 8; i++) {
+          if (count() > before) return !0;
+          await new Promise((done) => win.setTimeout(done, 25));
+        }
+        return count() > before;
+      }, ways = [
+        () => {
+          let cd = env.componentDispatch();
+          return cd?.dispatchToLastSubscribed ? (cd.dispatchToLastSubscribed("INSERT_TEXT", { plainText: text, rawText: text }), !0) : !1;
+        },
+        () => env.typeInto(box, text),
+        () => env.pasteInto(box, text)
+      ];
+      for (let way of ways) {
+        let tried = !1;
+        try {
+          tried = way();
+        } catch {
+        }
+        if (tried && (before < 0 || await arrived()))
+          return "inserted";
       }
       return await env.copy(text) ? "copied" : "failed";
+    },
+    /** Hand an editor text as typed input: the beforeinput event a keyboard's insertText makes. */
+    typeInto(editor, text) {
+      return !editor?.isConnected || typeof win.InputEvent != "function" ? !1 : (editor.focus(), editor.dispatchEvent(new win.InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: !0, cancelable: !0 })), !0);
+    },
+    /** Hand an editor text as a paste. The clipboard itself is not touched: the event carries the text. */
+    pasteInto(editor, text) {
+      if (!editor?.isConnected || typeof win.ClipboardEvent != "function" || typeof win.DataTransfer != "function") return !1;
+      let data = new win.DataTransfer();
+      return data.setData("text/plain", text), editor.focus(), editor.dispatchEvent(new win.ClipboardEvent("paste", { clipboardData: data, bubbles: !0, cancelable: !0 })), !0;
     }
   };
   return env;
@@ -208,7 +245,10 @@ var SEL = Object.freeze({
   numberBadge: '[class*="numberBadge"]',
   typing: '[class*="typing_"], [class*="typingDots"], [class*="typing-"]',
   embed: 'article[class*="embed"]',
-  popout: '[class*="userPopoutOuter"], [class*="userProfileOuter"], [class*="userPopout_"], [class*="biteSize"]',
+  // Profiles: the popout and the full profile. Discord gives these two plain, unhashed class names
+  // (user-profile-popout, user-profile-modal-v2) for themes to hold on to; the hashed names after
+  // them are the ones it used before, and match nothing now.
+  popout: '[class*="user-profile-popout"], [class*="user-profile-modal"], [class*="userPopoutOuter"], [class*="userProfileOuter"], [class*="userPopout_"], [class*="biteSize"]',
   homeButton: '[data-list-item-id="guildsnav___home"]',
   spinner: '[class*="spinner_"]',
   panels: 'section[class*="panels"]',
@@ -1008,6 +1048,7 @@ var EXACT = Object.freeze({
   "Download Apps": "Acquire More Grids",
   Friends: "Fellow Popes",
   Nitro: "Five Tons of Flax (Nitro)",
+  "Nitro Home": "Five Tons of Flax (Nitro Home)",
   Shop: "Bazaar of Golden Apples (Shop)",
   "Message Requests": "Unsolicited Epistles",
   "Find or start a conversation": "Seek, and ye shall find Chaos",
@@ -1087,6 +1128,8 @@ var EXACT = Object.freeze({
   "Report Message": "Report to Greyface (Report Message)",
   Apps: "Contraptions",
   NEW: "FNORD",
+  new: "fnord",
+  // the same pill in the sidebar: Discord writes it in lowercase and its stylesheet does the shouting
   "Jump To Present": "Return to the Present (Allegedly)",
   "You're viewing older messages": "You're reading the Apocrypha",
   "(edited)": "(amended by Eris)",
@@ -1768,20 +1811,37 @@ var fnords = {
   clear(ctx) {
     sweep(ctx.doc, ".bdd-pentabarf", { unhide: !1 });
   }
-}, popeCards = {
+};
+function ownProfile(pop, me) {
+  if (!pop || !me?.id) return !1;
+  let avatar = Array.from(pop.querySelectorAll('img[src*="/avatars/"]')).find((img) => !img.closest(".bdd")), owner = /\/(?:users|avatars)\/(\d+)\//.exec(avatar?.getAttribute("src") ?? "")?.[1];
+  if (owner) return owner === String(me.id);
+  let username = String(me.username ?? "").trim().toLowerCase();
+  if (!username) return !1;
+  let walker = pop.ownerDocument.createTreeWalker(
+    pop,
+    4
+    /* SHOW_TEXT */
+  );
+  for (let tn = walker.nextNode(); tn; tn = walker.nextNode())
+    if (!tn.parentElement?.closest(".bdd") && tn.nodeValue.trim().toLowerCase().replace(/^@/, "") === username)
+      return !0;
+  return !1;
+}
+var popeCards = {
   id: "popeCards",
   keys: ["pope_cards"],
   scan(root, ctx) {
     for (let pop of within(root, SEL.popout)) {
       if (pop.querySelector(".bdd-popecard") || pop.closest(".bdd-popecard") || pop.parentElement?.closest(SEL.popout)) continue;
-      let me = ctx.env.currentUser(), mine = !!(me?.id && pop.innerHTML.includes(`/${me.id}/`)), card = el(ctx.doc, "div", { cls: "bdd-popecard", attrs: { "aria-label": "Pope Card" } });
+      let me = ctx.env.currentUser(), mine = ownProfile(pop, me), card = el(ctx.doc, "div", { cls: "bdd-popecard", attrs: { "aria-label": "Pope Card" } });
       if (card.append(el(ctx.doc, "div", { text: `${POPE_CARD.lines[0]} ${POPE_CARD.lines[1]}` })), card.append(el(ctx.doc, "div", { cls: "bdd-popecard-pope", text: POPE_CARD.lines[2] })), card.append(el(ctx.doc, "div", { text: `${POPE_CARD.lines[3]} • ${POPE_CARD.lines[4]}` })), mine) {
         let name = me.globalName ?? me.global_name ?? me.username ?? "";
         card.append(el(ctx.doc, "div", { cls: "bdd-popecard-title", text: `${ctx.settings.poee_title || "Pope"} ${name}`.trim() }));
         let t = ctx.popeTitleToday();
         t && card.append(el(ctx.doc, "div", { cls: "bdd-popecard-title", text: `Today: ${t}` }));
       }
-      card.append(el(ctx.doc, "div", { cls: "bdd-popecard-fine", text: `${POPE_CARD.footer}. ${POPE_CARD.fine}` })), (pop.querySelector('[class*="scroller"]') ?? pop).append(card);
+      card.append(el(ctx.doc, "div", { cls: "bdd-popecard-fine", text: `${POPE_CARD.footer}. ${POPE_CARD.fine}` })), (pop.querySelector('[class*="profileBody"], [class*="body_"][class*="scroller"]') ?? pop.querySelector('[class*="scroller"]') ?? pop).append(card);
     }
   },
   clear(ctx) {
@@ -2311,7 +2371,7 @@ function oddTools(app) {
           attrs: { type: "button", "aria-label": "Insert ODD#" }
         });
         b.addEventListener("click", async (e) => {
-          e.preventDefault(), await app.env.insertText(`${stamp2()} `) === "copied" && app.env.toast("ODD# copied to your clipboard. Paste it with ceremony.");
+          e.preventDefault(), await app.env.insertText(`${stamp2()} `, { near: b }) === "copied" && app.env.toast("ODD# copied to your clipboard. Paste it with ceremony.");
         }), bar.append(b);
       }
     },
@@ -2639,7 +2699,7 @@ function look(app) {
 
 // src/ui/styles.js
 function css({ hue = "#ffd700" } = {}) {
-  return `
+  return /^#[0-9a-f]{6}$/i.test(hue) || (hue = "#ffd700"), `
 :root { --bdd-hue: ${hue}; --bdd-red: #ff0055; --bdd-rot: 0deg; --bdd-skew: 0deg; --bdd-desat: 0; }
 [data-bdd-hidden] { display: none !important; }
 .bdd { box-sizing: border-box; }
@@ -3067,7 +3127,7 @@ function createApp(api = globalThis.BdApi, { win = globalThis, now = () => Date.
     ours(e.reason) && env.pineal("Uncaught (async)", e.reason, { quiet: !0 });
   }, bootTimer = null, safeTimer = null;
   return app.start = () => {
-    app.started = !0;
+    app.started = !0, env.save("pinealLog", []);
     let booting = env.load("booting", null);
     app.safeStart = !!(booting && now() - booting < 24 * 36e5), env.save("booting", now()), bootTimer = win.setTimeout(() => env.save("booting", null), 23e3), app.safeStart && !app.state.greyface && (app.state.greyface = !0, app.persist(), safeTimer = win.setTimeout(() => app.started && showCard(doc, {
       kind: "warning",

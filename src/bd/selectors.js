@@ -15,7 +15,10 @@ export const SEL = Object.freeze({
   numberBadge: '[class*="numberBadge"]',
   typing: '[class*="typing_"], [class*="typingDots"], [class*="typing-"]',
   embed: 'article[class*="embed"]',
-  popout: '[class*="userPopoutOuter"], [class*="userProfileOuter"], [class*="userPopout_"], [class*="biteSize"]',
+  // Profiles: the popout and the full profile. Discord gives these two plain, unhashed class names
+  // (user-profile-popout, user-profile-modal-v2) for themes to hold on to; the hashed names after
+  // them are the ones it used before, and match nothing now.
+  popout: '[class*="user-profile-popout"], [class*="user-profile-modal"], [class*="userPopoutOuter"], [class*="userProfileOuter"], [class*="userPopout_"], [class*="biteSize"]',
   homeButton: '[data-list-item-id="guildsnav___home"]',
   spinner: '[class*="spinner_"]',
   panels: 'section[class*="panels"]',

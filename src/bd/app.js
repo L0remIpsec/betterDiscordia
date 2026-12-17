@@ -334,6 +334,9 @@ export function createApp(api = globalThis.BdApi, { win = globalThis, now = () =
   // --- lifecycle ---------------------------------------------------------
   app.start = () => {
     app.started = true;
+    // The saved error log has been read by now (it is this session's "previous session"). Empty it, so the
+    // next start reads what happened in this session, not an old entry that nothing has overwritten since.
+    env.save('pinealLog', []);
     // Safe start: if the last start never reached 23 seconds (Discord crashed, froze or closed),
     // come up in Greyface rather than risk a crash loop.
     const booting = env.load('booting', null);

@@ -306,6 +306,28 @@ export const embeds = {
 // ---------------------------------------------------------------------------
 // 9. Pope Cards
 // ---------------------------------------------------------------------------
+/**
+ * Is this profile the current user's own?
+ * The profile's main avatar says whose it is when it is a custom one: its address holds the owner's
+ * ID. Only the first avatar counts. Others further down (friends, people in the same voice channel)
+ * can be anyone's, yours included, on somebody else's profile. A default avatar has no ID in it;
+ * then the profile is yours if your username, which is unique, is written out in it on its own.
+ */
+export function ownProfile(pop, me) {
+  if (!pop || !me?.id) return false;
+  const avatar = Array.from(pop.querySelectorAll('img[src*="/avatars/"]')).find((img) => !img.closest('.bdd'));
+  const owner = /\/(?:users|avatars)\/(\d+)\//.exec(avatar?.getAttribute('src') ?? '')?.[1];
+  if (owner) return owner === String(me.id);
+  const username = String(me.username ?? '').trim().toLowerCase();
+  if (!username) return false;
+  const walker = pop.ownerDocument.createTreeWalker(pop, 4 /* SHOW_TEXT */);
+  for (let tn = walker.nextNode(); tn; tn = walker.nextNode()) {
+    if (tn.parentElement?.closest('.bdd')) continue;
+    if (tn.nodeValue.trim().toLowerCase().replace(/^@/, '') === username) return true;
+  }
+  return false;
+}
+
 export const popeCards = {
   id: 'popeCards',
   keys: ['pope_cards'],
@@ -314,7 +336,7 @@ export const popeCards = {
       if (pop.querySelector('.bdd-popecard') || pop.closest('.bdd-popecard')) continue;
       if (pop.parentElement?.closest(SEL.popout)) continue; // only the outermost match
       const me = ctx.env.currentUser();
-      const mine = Boolean(me?.id && pop.innerHTML.includes(`/${me.id}/`));
+      const mine = ownProfile(pop, me);
       const card = el(ctx.doc, 'div', { cls: 'bdd-popecard', attrs: { 'aria-label': 'Pope Card' } });
       card.append(el(ctx.doc, 'div', { text: `${POPE_CARD.lines[0]} ${POPE_CARD.lines[1]}` }));
       card.append(el(ctx.doc, 'div', { cls: 'bdd-popecard-pope', text: POPE_CARD.lines[2] }));
@@ -326,7 +348,9 @@ export const popeCards = {
         if (t) card.append(el(ctx.doc, 'div', { cls: 'bdd-popecard-title', text: `Today: ${t}` }));
       }
       card.append(el(ctx.doc, 'div', { cls: 'bdd-popecard-fine', text: `${POPE_CARD.footer}. ${POPE_CARD.fine}` }));
-      (pop.querySelector('[class*="scroller"]') ?? pop).append(card);
+      // The part of a profile that scrolls: "body_…" in the popout, "profileBody_…" in the full profile.
+      const body = pop.querySelector('[class*="profileBody"], [class*="body_"][class*="scroller"]') ?? pop.querySelector('[class*="scroller"]') ?? pop;
+      body.append(card);
     }
   },
   clear(ctx) { sweep(ctx.doc, '.bdd-popecard', { unhide: false }); },

@@ -114,13 +114,65 @@ export function createEnv(api = globalThis.BdApi, win = globalThis) {
       try { await win.navigator.clipboard.writeText(text); return true; } catch { return false; }
     },
 
-    /** Insert text into the chat box, or fall back to the clipboard. */
-    async insertText(text) {
-      const cd = env.componentDispatch();
-      try {
-        if (cd?.dispatchToLastSubscribed) { cd.dispatchToLastSubscribed('INSERT_TEXT', { plainText: text, rawText: text }); return 'inserted'; }
-      } catch { /* fall through */ }
+    /**
+     * Put text into the chat box, and make sure it got there. In order: Discord's own INSERT_TEXT (if
+     * its ComponentDispatch can still be found by key; lately it can't), the text handed to the box as
+     * typed input, the text handed to it as a paste, and last the clipboard. Each try is checked: the
+     * text has to show up in the box, or the next way is tried.
+     *
+     * Nothing here writes into the box's DOM. Discord's editor keeps its own copy of what is in the box,
+     * and text put in behind its back (execCommand does that) shows but is never sent. The two events
+     * are what the editor itself listens for, so it does the inserting, where the cursor was.
+     * @param {{ near?: Element }} [opts] near: something in the same form as the box, such as the button that was pressed
+     */
+    async insertText(text, { near } = {}) {
+      const box = (near?.closest?.('form') ?? doc).querySelector?.('[role="textbox"][contenteditable="true"]') ?? null;
+      const want = text.trim();
+      const count = () => (box?.isConnected && want ? box.textContent.split(want).length - 1 : -1);
+      const before = count();
+      const arrived = async () => {
+        for (let i = 0; i < 8; i++) {
+          if (count() > before) return true;
+          await new Promise((done) => win.setTimeout(done, 25));
+        }
+        return count() > before;
+      };
+      const ways = [
+        () => {
+          const cd = env.componentDispatch();
+          if (!cd?.dispatchToLastSubscribed) return false;
+          cd.dispatchToLastSubscribed('INSERT_TEXT', { plainText: text, rawText: text });
+          return true;
+        },
+        () => env.typeInto(box, text),
+        () => env.pasteInto(box, text),
+      ];
+      for (const way of ways) {
+        let tried = false;
+        try { tried = way(); } catch { /* the next way */ }
+        if (!tried) continue;
+        if (before < 0) return 'inserted'; // no box to look in (only INSERT_TEXT gets this far): taken on trust
+        if (await arrived()) return 'inserted';
+      }
       return (await env.copy(text)) ? 'copied' : 'failed';
+    },
+
+    /** Hand an editor text as typed input: the beforeinput event a keyboard's insertText makes. */
+    typeInto(editor, text) {
+      if (!editor?.isConnected || typeof win.InputEvent !== 'function') return false;
+      editor.focus();
+      editor.dispatchEvent(new win.InputEvent('beforeinput', { inputType: 'insertText', data: text, bubbles: true, cancelable: true }));
+      return true;
+    },
+
+    /** Hand an editor text as a paste. The clipboard itself is not touched: the event carries the text. */
+    pasteInto(editor, text) {
+      if (!editor?.isConnected || typeof win.ClipboardEvent !== 'function' || typeof win.DataTransfer !== 'function') return false;
+      const data = new win.DataTransfer();
+      data.setData('text/plain', text);
+      editor.focus();
+      editor.dispatchEvent(new win.ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      return true;
     },
   };
   return env;

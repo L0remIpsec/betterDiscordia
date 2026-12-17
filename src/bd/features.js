@@ -250,7 +250,7 @@ export function oddTools(app) {
         });
         b.addEventListener('click', async (e) => {
           e.preventDefault();
-          const r = await app.env.insertText(`${stamp()} `);
+          const r = await app.env.insertText(`${stamp()} `, { near: b });
           if (r === 'copied') app.env.toast('ODD# copied to your clipboard. Paste it with ceremony.');
         });
         bar.append(b);

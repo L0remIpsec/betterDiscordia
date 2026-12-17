@@ -571,3 +571,191 @@ test("Discord hides its Dispatcher from key lookups: it is taken from a store in
     lost.plugin.stop();
   }
 });
+
+test('the ODD# button hands the ODD# to the message box, checks it arrived, and copies only if it did not', async (t) => {
+  const dom = new JSDOM(PAGE, { url: 'https://discord.com/channels/111/222', runScripts: 'outside-only', pretendToBeVisual: true });
+  const { window } = dom;
+  t.after(() => window.close());
+  const { document } = window;
+  window.matchMedia = () => ({ matches: false });
+  const bd = fakeBd(window, {});
+  bd.data.set('betterDiscordia:state', { welcomed: true, lookAnnounced: 'x' });
+  window.BdApi = bd.api;
+  // Discord's message box: an editor in the same form as the buttons. (The fake Discord has no ComponentDispatch, like the real one now.)
+  const box = document.createElement('div');
+  box.setAttribute('role', 'textbox');
+  box.setAttribute('contenteditable', 'true');
+  box.tabIndex = 0;
+  box.textContent = 'hail eris';
+  document.querySelector('form').prepend(box);
+  // An editor like Discord's: it keeps its own copy of the text, and renders it a moment after taking input.
+  const model = ['hail eris'];
+  const seen = [];
+  const take = (event, text) => { event.preventDefault(); model.push(text); window.setTimeout(() => { box.textContent = model.join(' '); }, 30); };
+  let hears = 'beforeinput';
+  box.addEventListener('beforeinput', (e) => { seen.push(['beforeinput', e.inputType, document.activeElement === box]); if (hears === 'beforeinput') take(e, e.data); });
+  box.addEventListener('paste', (e) => { seen.push(['paste', 'text/plain', document.activeElement === box]); if (hears === 'paste') take(e, e.clipboardData.getData('text/plain')); });
+  // A way that only changes what the box shows would be worse than copying. The plugin must not use it.
+  document.execCommand = () => { throw new Error('execCommand writes behind the back of the editor'); };
+  const copied = [];
+  window.DiscordNative = { clipboard: { copy: (text) => copied.push(text) } };
+  const plugin = new (load(window))({});
+  plugin.start();
+  await sleep(60);
+  const press = async () => { document.querySelector('.bdd-odd-button').click(); await sleep(700); };
+  const ODD = /^ODD# III\(c\)\/5,v;\d\d:\d\d:\d\d $/;
+
+  // 1. The editor takes typed input: one event, to the focused box, and nothing else is tried
+  await press();
+  assert.deepEqual(seen, [['beforeinput', 'insertText', true]]);
+  assert.equal(model.length, 2);
+  assert.match(model[1], ODD, 'the ODD#, and a space after it');
+  assert.deepEqual(copied, [], 'the clipboard is left alone');
+  assert.ok(!bd.toasts.some(([m]) => /clipboard/i.test(m)));
+
+  // 2. Pressed again with one already in the box: the check counts them, it doesn't take the old one for the new
+  await press();
+  assert.equal(model.length, 3);
+  assert.equal(seen.length, 2, 'still one event per press');
+  assert.deepEqual(copied, []);
+
+  // 3. An editor that ignores typed input but takes a paste (jsdom has no ClipboardEvent; these stand in for Chrome's)
+  window.DataTransfer = class { setData(type, value) { (this.items ??= {})[type] = value; } getData(type) { return this.items?.[type] ?? ''; } };
+  window.ClipboardEvent = class extends window.Event { constructor(type, init) { super(type, init); this.clipboardData = init.clipboardData; } };
+  hears = 'paste';
+  seen.length = 0;
+  await press();
+  assert.deepEqual(seen.map((s) => s[0]), ['beforeinput', 'paste']);
+  assert.equal(model.length, 4);
+  assert.match(model[3], ODD);
+  assert.deepEqual(copied, [], 'a paste event carries its own text; the clipboard is still left alone');
+
+  // 4. An editor that takes neither: the text did not arrive, so it is copied, with a toast saying so
+  hears = 'nothing';
+  await press();
+  assert.equal(model.length, 4);
+  assert.equal(copied.length, 1);
+  assert.match(copied[0], ODD);
+  assert.ok(bd.toasts.some(([m]) => /ODD# copied to your clipboard/.test(m)));
+
+  // 5. No box at all: copied
+  box.remove();
+  await press();
+  assert.equal(copied.length, 2);
+  plugin.stop();
+});
+
+test('the saved error log is read at start, then emptied, so "previous session" means the previous session', async (t) => {
+  const dom = new JSDOM(PAGE, { url: 'https://discord.com/channels/111/222', runScripts: 'outside-only', pretendToBeVisual: true });
+  const { window } = dom;
+  t.after(() => window.close());
+  window.matchMedia = () => ({ matches: false });
+  window.console.error = () => {};
+  const bd = fakeBd(window, {});
+  bd.data.set('betterDiscordia:state', { welcomed: true, lookAnnounced: 'x' });
+  bd.data.set('betterDiscordia:pinealLog', [{ feature: '23 Enigma', message: 'Dispatcher not found', stack: '', at: Date.now() - 3 * 86_400_000 }]);
+  window.BdApi = bd.api;
+  const Plugin = load(window);
+  // The settings of a plugin that isn't running read the log and leave it where it is
+  new Plugin({}).getSettingsPanel();
+  assert.equal(bd.data.get('betterDiscordia:pinealLog').length, 1);
+  // First start after the error: it is shown as the previous session's, and the saved copy is emptied
+  const first = new Plugin({});
+  first.start();
+  assert.match(first.app.pinealScan(), /Pineal events from the previous session:\n.*23 Enigma: Dispatcher not found/);
+  assert.deepEqual(bd.data.get('betterDiscordia:pinealLog'), []);
+  first.stop();
+  // Next start, nothing having gone wrong since: nothing listed
+  const second = new Plugin({});
+  second.start();
+  assert.doesNotMatch(second.app.pinealScan(), /previous session/);
+  // Something goes wrong now: saved at once, and the start after that shows it
+  second.app.env.pineal('Test', new Error('boom'), { quiet: true });
+  assert.equal(bd.data.get('betterDiscordia:pinealLog')[0].message, 'boom');
+  second.stop();
+  const third = new Plugin({});
+  third.start();
+  assert.match(third.app.pinealScan(), /Pineal events from the previous session:\n.*Test: boom/);
+  third.stop();
+});
+
+test('Pope Cards land on the profiles Discord draws now: the popout and the full profile', async (t) => {
+  const dom = new JSDOM(PAGE, { url: 'https://discord.com/channels/111/222', runScripts: 'outside-only', pretendToBeVisual: true });
+  const { window } = dom;
+  t.after(() => window.close());
+  const { document } = window;
+  window.matchMedia = () => ({ matches: false });
+  const bd = fakeBd(window, {});
+  bd.data.set('betterDiscordia:state', { welcomed: true, lookAnnounced: 'x' });
+  window.BdApi = bd.api;
+  document.querySelector('[class*="userPopoutOuter"]').remove(); // the old kind of profile: gone from Discord
+  const plugin = new (load(window))({});
+  plugin.start();
+  await sleep(60);
+  assert.equal(document.querySelectorAll('.bdd-popecard').length, 0);
+
+  // The markup below is Discord's, as of its December 2026 build: class names and nesting as they are there.
+  const avatar = (id, px) => `<div class="wrapper_XpIUHy"><svg class="mask_XpIUHy svg_XpIUHy"><foreignObject><div class="avatarStack_XpIUHy"><img class="avatar_XpIUHy" width="${px}" src="https://cdn.discordapp.com/avatars/${id}/a_0123abcd.webp?size=${px}"></div></foreignObject></svg></div>`;
+  const layers = document.createElement('div');
+  layers.className = 'layerContainer_VVADeK';
+  document.body.append(layers);
+  const popout = (themed, owner, bodyHtml) => {
+    const layer = document.createElement('div');
+    layer.className = 'clickTrapContainer_VVADeK trapClicks_VVADeK';
+    layer.innerHTML = `<div class="theme-dark theme-midnight images-dark layer_VVADeK"><div class="animatorRight_98D4cN translate_98D4cN didRender_98D4cN"><div>
+      <div class="outer_P1YEjQ theme-dark theme-midnight images-dark user-profile-popout ${themed}">
+        <div class="inner_P1YEjQ">
+          <header class="header_NOlkhE"><div class="avatar_WRLIGC clickable_WRLIGC">${avatar(owner, 80)}</div></header>
+          <div class="body_NOlkhE scrollbarGutterStable_tqapBM thin_tqapBM scrollerBase_tqapBM fade_tqapBM">${bodyHtml}</div>
+          <footer class="footer_NOlkhE"><button type="button">Edit Profile</button></footer>
+        </div>
+      </div></div></div></div>`;
+    layers.append(layer);
+    return layer;
+  };
+
+  // Your own popout, while in a call: somebody else's avatar and yours again, further down
+  const mine = popout('custom-theme-background custom-user-profile-theme profile-theme-synced-with-user-theme', '999', `<div class="outer_rmCN9_"><div class="inner_rmCN9_">In a call ${avatar('555', 20)}${avatar('999', 26)}</div></div>`);
+  await sleep(150);
+  let cards = mine.querySelectorAll('.bdd-popecard');
+  assert.equal(cards.length, 1, 'one card on the popout');
+  assert.ok(cards[0].parentElement.className.startsWith('body_NOlkhE'), 'in the part that scrolls, under what Discord put there');
+  assert.equal(cards[0], cards[0].parentElement.lastElementChild);
+  assert.match(cards[0].textContent, /GENUINE AND AUTHORIZED.*POPE/s);
+  assert.match(cards[0].querySelector('.bdd-popecard-title').textContent, /^Pope Thraxx$/, 'your own profile: your title');
+
+  // Somebody else's popout. You share a call with them, so your avatar is in it too; the card is theirs, without your title.
+  const theirs = popout('themeContainer_NOlkhE', '555', `<div>16 Mutual Friends ${avatar('777', 16)}${avatar('999', 16)}</div>`);
+  await sleep(150);
+  cards = theirs.querySelectorAll('.bdd-popecard');
+  assert.equal(cards.length, 1);
+  assert.ok(cards[0].parentElement.className.startsWith('body_NOlkhE'));
+  assert.equal(cards[0].querySelector('.bdd-popecard-title'), null, 'not your profile: no title of yours on it');
+
+  // The full profile
+  const full = document.createElement('div');
+  full.className = 'layer_C_WHpX';
+  full.innerHTML = `<div class="focusLock__KoJTP"><div class="root_ZhNJfE root__KoJTP small__KoJTP"><div><div class="layoutContainer_s3DB6Y">
+    <div class="outer_P1YEjQ theme-dark theme-midnight images-dark user-profile-modal-v2 outer_ZhNJfE profileContentOuter_s3DB6Y">
+      <div class="inner_P1YEjQ profileContentInner_s3DB6Y"><div class="profileContentColumns_s3DB6Y">
+        <div class="profile_s3DB6Y">
+          <div class="profileHeader_s3DB6Y"><div class="avatar_WRLIGC clickable_WRLIGC">${avatar('555', 120)}</div></div>
+          <div class="profileBody_s3DB6Y scrollbarGutterStable_tqapBM thin_tqapBM scrollerBase_tqapBM fade_tqapBM"><div>Member Since</div></div>
+        </div>
+        <div><div class="tabListScroller_y4ZEM5 thin_tqapBM scrollerBase_tqapBM fade_tqapBM"><div>Activity</div></div></div>
+      </div></div>
+    </div></div></div></div></div>`;
+  layers.append(full);
+  await sleep(150);
+  cards = full.querySelectorAll('.bdd-popecard');
+  assert.equal(cards.length, 1, 'one card on the full profile');
+  assert.ok(cards[0].parentElement.className.startsWith('profileBody_s3DB6Y'), 'in the profile column, not among the tabs');
+  assert.equal(cards[0].querySelector('.bdd-popecard-title'), null);
+
+  // Rescans leave one card each, and stopping takes them all away
+  mine.querySelector('[class*="body_"]').prepend(document.createElement('section'));
+  await sleep(150);
+  assert.equal(document.querySelectorAll('.bdd-popecard').length, 3);
+  plugin.stop();
+  assert.equal(document.querySelectorAll('.bdd-popecard').length, 0);
+});

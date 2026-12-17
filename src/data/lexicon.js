@@ -21,6 +21,7 @@ export const EXACT = Object.freeze({
   'Download Apps': 'Acquire More Grids',
   'Friends': 'Fellow Popes',
   'Nitro': 'Five Tons of Flax (Nitro)',
+  'Nitro Home': 'Five Tons of Flax (Nitro Home)',
   'Shop': 'Bazaar of Golden Apples (Shop)',
   'Message Requests': 'Unsolicited Epistles',
   'Find or start a conversation': 'Seek, and ye shall find Chaos',
@@ -105,6 +106,7 @@ export const EXACT = Object.freeze({
   'Report Message': 'Report to Greyface (Report Message)',
   'Apps': 'Contraptions',
   'NEW': 'FNORD',
+  'new': 'fnord', // the same pill in the sidebar: Discord writes it in lowercase and its stylesheet does the shouting
   'Jump To Present': 'Return to the Present (Allegedly)',
   "You're viewing older messages": "You're reading the Apocrypha",
   '(edited)': '(amended by Eris)',
