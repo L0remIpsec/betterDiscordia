@@ -2,7 +2,7 @@
  * @name betterDiscordia
  * @author Thraxx
  * @description A comprehensive and unnecessary Discordian total conversion: five seasonal Looks, the Erisian tongue, ddate everywhere, Official Discordian Document numbers, fnords, the Golden Apple and 29 other things nobody needed. Revelations (updates from GitHub) are off until you turn them on. Hail Eris.
- * @version 0.7.1
+ * @version 0.8.0
  * @flavor standard
  * @source https://github.com/L0remIpsec/betterDiscordia
  * @license Kopyleft (All Rites Reversed)
@@ -194,12 +194,16 @@ function createEnv(api = globalThis.BdApi, win = globalThis) {
      * @param {{ near?: Element }} [opts] near: something in the same form as the box, such as the button that was pressed
      */
     async insertText(text, { near } = {}) {
-      let box = (near?.closest?.("form") ?? doc).querySelector?.('[role="textbox"][contenteditable="true"]') ?? null, want = text.trim(), count = () => box?.isConnected && want ? box.textContent.split(want).length - 1 : -1, before = count(), arrived = async () => {
-        for (let i = 0; i < 8; i++) {
-          if (count() > before) return !0;
+      let box = (near?.closest?.("form") ?? doc).querySelector?.('[role="textbox"][contenteditable="true"]') ?? null, squeeze = (t) => String(t).replace(/[\s\uFEFF\u200B]+/g, ""), want = squeeze(text), held = () => box?.isConnected && want ? squeeze(box.textContent) : null, count = (now = held()) => now === null ? -1 : now.split(want).length - 1, start = held(), before = count(start), there = () => {
+        let now = held();
+        return now !== null && (count(now) > before || now.length - start.length >= want.length * 0.8);
+      }, arrived = async () => {
+        let looks = 8 + Math.min(32, Math.floor(want.length / 100));
+        for (let i = 0; i < looks; i++) {
+          if (there()) return !0;
           await new Promise((done) => win.setTimeout(done, 25));
         }
-        return count() > before;
+        return there();
       }, ways = [
         () => {
           let cd = env.componentDispatch();
@@ -479,15 +483,15 @@ function formatRelative(thenMs, nowMs = Date.now()) {
   if (abs < 45) return "just now";
   if (abs < 3600) return wrap(n(Math.max(1, Math.round(abs / 60)), "minute", "minutes"));
   if (abs < DAY) return wrap(n(Math.round(abs / 3600), "hour", "hours"));
-  let rest = Math.floor(abs / DAY) * DAY, parts = [];
+  let rest = Math.floor(abs / DAY) * DAY, parts2 = [];
   for (let u of UNITS) {
     let v = Math.floor(rest / u.s);
     if (v > 0)
-      parts.push(n(v, u.one, u.many)), rest -= v * u.s;
-    else if (parts.length) break;
-    if (parts.length === 2) break;
+      parts2.push(n(v, u.one, u.many)), rest -= v * u.s;
+    else if (parts2.length) break;
+    if (parts2.length === 2) break;
   }
-  return wrap(parts.join(" and "));
+  return wrap(parts2.join(" and "));
 }
 
 // src/core/odd.js
@@ -955,7 +959,15 @@ var LOOK_OPTIONS = Object.freeze([
     { id: "odd_random_bureau", type: "switch", value: !1, name: "Random bureau on every stamp" },
     { id: "odd_date_style", type: "dropdown", value: "colon", name: "ODD# date style", options: [{ label: "Colon (11:03:26)", value: "colon" }, { label: "Principia's own (15Aft3192)", value: "erisian" }] },
     { id: "poee_title", type: "text", value: "Pope", name: "Your title", note: "Goes before your name on your Pope Card and in {hail}." },
-    { id: "composer_macros", type: "switch", value: !0, name: "Composer macros", note: "{ddate} {yold} {odd} {holyday} {hail} {pope}" },
+    { id: "composer_macros", type: "switch", value: !0, name: "Composer macros", note: "{ddate} {yold} {odd} {holyday} {hail} {pope} {quote}, and {chaos} at the start of a message to send it in Chaos Speak." },
+    { id: "chaos_see_through", type: "switch", value: !1, name: "See through Chaos Speak", note: "Decodes Chaos Speak as it appears. Off: each such message gets a Decode button." },
+    { id: "chaos_form", type: "dropdown", value: "auto", name: "Chaos Speak tongue", note: "Sentences hold about 19 words of yours, word salad about 42, five-letter groups about 164. Twice that with Nitro.", options: [
+      { label: "The most words that fit", value: "auto" },
+      { label: "Sentences only", value: "sentences" },
+      { label: "Word salad only", value: "salad" },
+      { label: "Five-letter groups only", value: "fives" }
+    ] },
+    { id: "chaos_seed", type: "text", value: "", name: "Chaos Speak private seed", note: "Empty: the standard key, which every copy of the plugin has. Filled in: only people who set the same seed can read what you send. It is kept as plain text in BetterDiscord's data file." },
     { id: "pope_cards", type: "switch", value: !0, name: "Pope Cards on profiles" }
   ] },
   { id: "symbols", name: "Symbols", settings: [
@@ -1033,18 +1045,18 @@ function validState(key, value) {
 var MODIFIERS = /* @__PURE__ */ new Set(["ctrl", "control", "shift", "alt", "meta", "cmd"]), NAMED_KEYS = /* @__PURE__ */ new Set(["escape", "enter", "tab", "backspace", "delete", "insert", "home", "end", "pageup", "pagedown", "arrowup", "arrowdown", "arrowleft", "arrowright", "pause"]);
 function validHotkey(str) {
   if (typeof str != "string" || str.length > 40) return !1;
-  let parts = str.split("+").map((p) => p.trim().toLowerCase());
-  if (parts.some((p) => !p)) return !1;
-  let key = parts.pop();
-  if (!parts.every((p) => MODIFIERS.has(p)) || new Set(parts).size !== parts.length) return !1;
+  let parts2 = str.split("+").map((p) => p.trim().toLowerCase());
+  if (parts2.some((p) => !p)) return !1;
+  let key = parts2.pop();
+  if (!parts2.every((p) => MODIFIERS.has(p)) || new Set(parts2).size !== parts2.length) return !1;
   let functionKey = /^f([1-9]|1\d|2[0-4])$/.test(key);
-  return !functionKey && !/^[a-z0-9]$/.test(key) && !NAMED_KEYS.has(key) && !/^[^\sa-z0-9+]$/.test(key) ? !1 : functionKey || parts.some((p) => p !== "shift");
+  return !functionKey && !/^[a-z0-9]$/.test(key) && !NAMED_KEYS.has(key) && !/^[^\sa-z0-9+]$/.test(key) ? !1 : functionKey || parts2.some((p) => p !== "shift");
 }
 function saveSettings(env, settings) {
   env.save("settings", settings);
 }
 function parseHotkey(str = "Ctrl+Shift+5") {
-  let parts = String(str).split("+").map((p) => p.trim().toLowerCase()).filter(Boolean), key = parts.pop() ?? "5", want = { ctrl: parts.includes("ctrl") || parts.includes("control"), shift: parts.includes("shift"), alt: parts.includes("alt"), meta: parts.includes("meta") || parts.includes("cmd") }, code = /^\d$/.test(key) ? `Digit${key}` : /^[a-z]$/.test(key) ? `Key${key.toUpperCase()}` : null;
+  let parts2 = String(str).split("+").map((p) => p.trim().toLowerCase()).filter(Boolean), key = parts2.pop() ?? "5", want = { ctrl: parts2.includes("ctrl") || parts2.includes("control"), shift: parts2.includes("shift"), alt: parts2.includes("alt"), meta: parts2.includes("meta") || parts2.includes("cmd") }, code = /^\d$/.test(key) ? `Digit${key}` : /^[a-z]$/.test(key) ? `Key${key.toUpperCase()}` : null;
   return (e) => e.ctrlKey === want.ctrl && e.shiftKey === want.shift && e.altKey === want.alt && e.metaKey === want.meta && (code ? e.code === code : String(e.key).toLowerCase() === key);
 }
 
@@ -1739,7 +1751,7 @@ function showCard(doc, { title: title2, body, footer, ms = 15e3, kind = "info" }
 // src/bd/revelation.js
 var MAX_BYTES = 2e6, MAX_HOPS = 5, PINEAL2 = "For further information, consult your pineal gland.";
 function revelation(app, { publicKey = RELEASE_PUBLIC_KEY } = {}) {
-  let repo = "L0remIpsec/betterDiscordia", current = "0.7.1", first = null, ticker = null, busy = !1, installing = !1, pending = null, last = null, run = 0, alive = (r) => app.started && r === run, mode = () => app.settings.revelations ?? "off", net = () => app.env.api?.Net?.fetch ?? null, nodeRequire = () => (typeof require == "function" ? require : globalThis.require) ?? null, record = (kind, text) => (last = { at: app.now(), kind, text }, last), tooBig = (u) => new Error(`${u} is larger than 2 MB; refusing it`), readCapped = async (res, u) => {
+  let repo = "L0remIpsec/betterDiscordia", current = "0.8.0", first = null, ticker = null, busy = !1, installing = !1, pending = null, last = null, run = 0, alive = (r) => app.started && r === run, mode = () => app.settings.revelations ?? "off", net = () => app.env.api?.Net?.fetch ?? null, nodeRequire = () => (typeof require == "function" ? require : globalThis.require) ?? null, record = (kind, text) => (last = { at: app.now(), kind, text }, last), tooBig = (u) => new Error(`${u} is larger than 2 MB; refusing it`), readCapped = async (res, u) => {
     let declared = Number(res.headers?.get?.("content-length") ?? NaN);
     if (Number.isFinite(declared) && declared > MAX_BYTES) {
       try {
@@ -2434,7 +2446,7 @@ function seasonIndexFromName(s) {
 }
 
 // src/core/macros.js
-var MACROS = Object.freeze(["ddate", "yold", "odd", "holyday", "hail", "d5", "fnord", "pope"]), PATTERN = /\{(ddate|yold|odd|holyday|hail|d5|fnord|pope)\}/g, EXTRA_MACROS = Object.freeze(["d5", "fnord"]);
+var MACROS = Object.freeze(["ddate", "yold", "odd", "holyday", "hail", "d5", "fnord", "pope", "quote"]), PATTERN = /\{(ddate|yold|odd|holyday|hail|d5|fnord|pope|quote)\}/g, EXTRA_MACROS = Object.freeze(["d5", "fnord"]);
 function expandMacros(text, ctx = {}) {
   let { date = /* @__PURE__ */ new Date(), orthodoxy = "gregorian", format = DEFAULT_FORMAT, random = Math.random, allowed = MACROS } = ctx, expanded = [], out = splitCode(text).map(({ code, s }) => code ? s : s.replace(PATTERN, (_, name, at, whole) => allowed.includes(name) ? (expanded.push(name), defang(expandOne(_, name, at, whole))) : _));
   function expandOne(_, name, at, whole) {
@@ -2464,16 +2476,22 @@ function expandMacros(text, ctx = {}) {
           name: ctx.userName,
           when: formatDdate(dd, format),
           odd: buildODD({ bureau: ctx.bureau, rank: ctx.rank, date, randomBureau: ctx.randomBureau, dateStyle: ctx.oddDateStyle, orthodoxy, random })
-        }), lineStart = whole.lastIndexOf(`
-`, at - 1) + 1, nextBreak = whole.indexOf(`
-`, at + _.length), before = whole.slice(lineStart, at).trim() ? `
-` : "", after = whole.slice(at + _.length, nextBreak === -1 ? void 0 : nextBreak).trim() ? `
-` : "";
-        return `${before}${CARD_START}${card}${CARD_END}${after}`;
+        });
+        return ownLines(card, _, at, whole);
       }
+      case "quote":
+        return ownLines(quoteBlock(PASSAGES[Math.floor(random() * PASSAGES.length) % PASSAGES.length]), _, at, whole);
       default:
         return _;
     }
+  }
+  function ownLines(block, macro, at, whole) {
+    let lineStart = whole.lastIndexOf(`
+`, at - 1) + 1, nextBreak = whole.indexOf(`
+`, at + macro.length), before = whole.slice(lineStart, at).trim() ? `
+` : "", after = whole.slice(at + macro.length, nextBreak === -1 ? void 0 : nextBreak).trim() ? `
+` : "";
+    return `${before}${CARD_START}${block}${CARD_END}${after}`;
   }
   return { text: out.join("").replace(/[ \t]+\n\u0001/g, `
 `).replace(/\u0001/g, "").replace(/\u0002\n[ \t]+/g, `
@@ -2491,8 +2509,12 @@ function popeCard({ title: title2 = "Pope", name, when, odd }) {
   ].join(`
 `);
 }
+function quoteBlock({ text, source }) {
+  return [...String(text).split(" / ").map((line) => `> ${escapeMd(line)}`), `> -# ${escapeMd(source)}`].join(`
+`);
+}
 function splitCode(text) {
-  let parts = [], last = 0, i = 0;
+  let parts2 = [], last = 0, i = 0;
   for (; i < text.length; ) {
     if (text[i] !== "`") {
       i++;
@@ -2503,9 +2525,9 @@ function splitCode(text) {
       i += n;
       continue;
     }
-    i > last && parts.push({ code: !1, s: text.slice(last, i) }), parts.push({ code: !0, s: text.slice(i, close + n) }), i = close + n, last = i;
+    i > last && parts2.push({ code: !1, s: text.slice(last, i) }), parts2.push({ code: !0, s: text.slice(i, close + n) }), i = close + n, last = i;
   }
-  return last < text.length && parts.push({ code: !1, s: text.slice(last) }), parts;
+  return last < text.length && parts2.push({ code: !1, s: text.slice(last) }), parts2;
 }
 var runLength = (text, at) => {
   let n = 1;
@@ -2696,9 +2718,9 @@ html { color-scheme: ${p.scheme}; }
 [contenteditable="true"], input, textarea { caret-color: ${p.accent}; }`;
 }
 function themeCss(look2, { ornaments = !0, fonts = !0, feast = !1, tokens = THEME_SEL } = {}) {
-  let parts = [`/* betterDiscordia Look: ${look2.name} (${look2.apostle}) */`, varsCss(look2, { fonts })];
-  return ornaments && parts.push(expandCss(`${look2.ornaments}
-${TIDY}`, tokens)), feast && parts.push(expandCss(FEAST_CSS, tokens)), parts.join(`
+  let parts2 = [`/* betterDiscordia Look: ${look2.name} (${look2.apostle}) */`, varsCss(look2, { fonts })];
+  return ornaments && parts2.push(expandCss(`${look2.ornaments}
+${TIDY}`, tokens)), feast && parts2.push(expandCss(FEAST_CSS, tokens)), parts2.join(`
 `);
 }
 
@@ -3124,25 +3146,25 @@ function widget(app) {
     w || (w = el(app.doc, "div", { cls: ["bdd-root", "bdd-panel"] }), panels.prepend(w));
     let t = app.now();
     pomo.phase !== "idle" && t >= pomo.endsAt && (pomo.phase === "focus" ? (pomo.phase = "break", pomo.endsAt = t + BREAK, showCard(app.doc, { title: "Hail Eris", body: "Five minutes of chaos. You have earned them.", ms: 23e3 })) : (pomo.phase = "idle", showCard(app.doc, { title: "Back to the grid", body: "Twenty-five minutes, if you dare.", ms: 15e3 })));
-    let dd = toErisian(new Date(t), { orthodoxy: app.settings.leap_year_orthodoxy }), next = app.nextObservance(), parts = [];
-    if (want.includes("chao_clock") && parts.push([
+    let dd = toErisian(new Date(t), { orthodoxy: app.settings.leap_year_orthodoxy }), next = app.nextObservance(), parts2 = [];
+    if (want.includes("chao_clock") && parts2.push([
       "clock",
       `${formatDdate(dd, "%{%a, %b %d%}, %Y")} · ${new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`,
       next ? next.daysUntil ? `${next.name} in ${next.daysUntil} day${next.daysUntil === 1 ? "" : "s"}` : `Today: ${next.name}` : ""
-    ]), want.includes("pomodoro") && parts.push([
+    ]), want.includes("pomodoro") && parts2.push([
       "pomodoro",
       pomo.phase === "idle" ? "🍎 25:00" : `${pomo.phase === "focus" ? "🍎" : "🌭"} ${mmss(pomo.endsAt - t)}`,
       pomo.phase === "idle" ? "Start a 5 × 5 minute Erisian Pomodoro" : "Click to stop"
     ]), want.includes("fnord_census")) {
       let n = app.doc.querySelectorAll(".bdd-fnord").length;
-      parts.push(["census", `Fnords on screen: ${n}`, "You still can't see them."]);
+      parts2.push(["census", `Fnords on screen: ${n}`, "You still can't see them."]);
     }
     let look2 = want.includes("erisian_look") ? lookById(app.look?.current?.()) : null;
-    look2 && parts.push(["look", `Look: ${look2.name}`, look2.season === null ? look2.motto : `${look2.apostle} presides. ${look2.motto}`]);
-    let sig = JSON.stringify(parts);
+    look2 && parts2.push(["look", `Look: ${look2.name}`, look2.season === null ? look2.motto : `${look2.apostle} presides. ${look2.motto}`]);
+    let sig = JSON.stringify(parts2);
     if (w.dataset.bddKey !== sig) {
       w.dataset.bddKey = sig, w.textContent = "";
-      for (let [kind, text, hint] of parts) {
+      for (let [kind, text, hint] of parts2) {
         let row2 = el(app.doc, "div", { cls: "bdd-panel-row" });
         if (kind === "clock" && (row2.insertAdjacentHTML("beforeend", chaoSvg({ size: 16 })), row2.append(el(app.doc, "span", { cls: "bdd-panel-clock", text, title: hint }))), kind === "pomodoro") {
           let b = el(app.doc, "button", { cls: "bdd-pomodoro", text, title: hint, attrs: { type: "button" } });
@@ -3205,6 +3227,807 @@ function look(app) {
   };
 }
 
+// src/core/keccak.js
+var MASK = (1n << 64n) - 1n, rol = (lane, by) => by === 0n ? lane : (lane << by | lane >> 64n - by) & MASK, ROUND_CONSTANTS = (() => {
+  let out = [], register = 1;
+  for (let round = 0; round < 24; round++) {
+    let constant = 0n;
+    for (let j = 0; j < 7; j++) {
+      let bit = register & 1;
+      register = register & 128 ? (register << 1 ^ 113) & 255 : register << 1 & 255, bit && (constant ^= 1n << BigInt((1 << j) - 1));
+    }
+    out.push(constant);
+  }
+  return out;
+})();
+function keccakP(state, rounds = 24) {
+  let A = new Array(25);
+  for (let i = 0; i < 25; i++) {
+    let lane = 0n;
+    for (let b = 7; b >= 0; b--) lane = lane << 8n | BigInt(state[i * 8 + b]);
+    A[i] = lane;
+  }
+  for (let round = 24 - rounds; round < 24; round++) {
+    let C = [0, 1, 2, 3, 4].map((x) => A[x] ^ A[x + 5] ^ A[x + 10] ^ A[x + 15] ^ A[x + 20]);
+    for (let x = 0; x < 5; x++) {
+      let D = C[(x + 4) % 5] ^ rol(C[(x + 1) % 5], 1n);
+      for (let y = 0; y < 25; y += 5) A[x + y] ^= D;
+    }
+    let px = 1, py = 0, carried = A[1];
+    for (let t = 0; t < 24; t++) {
+      let by = BigInt((t + 1) * (t + 2) / 2 % 64), ny = (2 * px + 3 * py) % 5;
+      px = py, py = ny;
+      let next = A[px + 5 * py];
+      A[px + 5 * py] = rol(carried, by), carried = next;
+    }
+    for (let row2 = 0; row2 < 25; row2 += 5) {
+      let T = A.slice(row2, row2 + 5);
+      for (let x = 0; x < 5; x++) A[row2 + x] = T[x] ^ ~T[(x + 1) % 5] & MASK & T[(x + 2) % 5];
+    }
+    A[0] ^= ROUND_CONSTANTS[round];
+  }
+  for (let i = 0; i < 25; i++) {
+    let lane = A[i];
+    for (let b = 0; b < 8; b++)
+      state[i * 8 + b] = Number(lane & 0xffn), lane >>= 8n;
+  }
+  return state;
+}
+
+// src/data/tongues.js
+var SUBJECTS = Object.freeze([
+  "Eris",
+  "Aneris",
+  "Hung Mung",
+  "Dr Van Van Mojo",
+  "Sri Syadasti",
+  "Zarathud",
+  "The Elder Malaclypse",
+  "Malaclypse the Younger",
+  "Omar Khayyam Ravenhurst",
+  "Greyface",
+  "The Sacred Chao",
+  "The Hodge",
+  "The Podge",
+  "Saint Gulik",
+  "Emperor Norton",
+  "The Golden Apple",
+  "A hot dog bun",
+  "The Pentabarf",
+  "The Five Fingered Hand",
+  "The Bavarian Illuminati",
+  "A Pope",
+  "Every Pope",
+  "The Polyfather",
+  "A Legionnaire Disciple",
+  "A Legionnaire Deacon",
+  "An Ordained Priest",
+  "The High Priestess",
+  "The Paratheo-Anametamystikhood",
+  "The House of Apostles",
+  "The House of the Rising Podge",
+  "The House of the Rising Hodge",
+  "The Bureau of Erisian Archives",
+  "The Council of Episkoposes",
+  "The Office of My High Reverence",
+  "The Drawer of O",
+  "The Aftermath",
+  "Chaos",
+  "Discord",
+  "Confusion",
+  "Bureaucracy",
+  "Sweetmorn",
+  "Boomtime",
+  "Pungenday",
+  "Prickle-Prickle",
+  "Setting Orange",
+  "Saint Tib",
+  "Mungday",
+  "Mojoday",
+  "Syaday",
+  "Zaraday",
+  "Maladay",
+  "Chaoflux",
+  "Discoflux",
+  "Confuflux",
+  "Bureflux",
+  "Afflux",
+  "The Curse of Greyface",
+  "The Law of Fives",
+  "The Law of Eristic Escalation",
+  "The Original Snub",
+  "The Aneristic Principle",
+  "The Eristic Principle",
+  "The Aneristic Illusion",
+  "The Eristic Illusion",
+  "A Chaplin",
+  "The Keeper of the Sacred Chao",
+  "The Pebbles of Starbuck",
+  "A Cabal",
+  "A POEE Cabal",
+  "The Region of Thud",
+  "The Turkey Curse",
+  "A Zenarch",
+  "The Honest Book of Truth",
+  "The Principia",
+  "The Fnord",
+  "A Fnord",
+  "The Pineal Gland",
+  "Your Pineal Gland",
+  "The Goddess",
+  "Our Lady of Discord",
+  "The Five Apostles",
+  "Lord Omar",
+  "Mal-2",
+  "Fang the Unwashed",
+  "Thomas the Gnostic",
+  "Saint Yossarian",
+  "Saint Quixote",
+  "Saint Bokonon",
+  "The Reverend Doctor Occupant",
+  "Zarathud the Incorrigible",
+  "Zarathud the Staunch",
+  "A Hermit of Thud",
+  "The Chao Te Ching",
+  "Five Tons of Flax",
+  "The Pentagon",
+  "The Golden Apple Corps",
+  "The Erisian Movement",
+  "The Discordian Society",
+  "A Discordian",
+  "Every Discordian",
+  "The POEE",
+  "The Legion of Dynamic Discord",
+  "A Legionnaire",
+  "The Episkopos",
+  "An Episkopos",
+  "The Hodge-Podge",
+  "The Void",
+  "Primal Chaos",
+  "Pure Chaos",
+  "The Trojan War",
+  "Zeus",
+  "Hera",
+  "Athena",
+  "Aphrodite",
+  "Paris of Troy",
+  "The Wedding Feast",
+  "A greyfaced clerk",
+  "The Committee",
+  "The Bureau",
+  "The Chimpanzee",
+  "The Bowling Alley",
+  "A Hot Dog Vendor",
+  "The Lost Document",
+  "An Official Document",
+  "Nobody in particular"
+]), VERBS = Object.freeze([
+  "audits",
+  "notarizes",
+  "defenestrates",
+  "canonizes",
+  "excommunicates",
+  "confuses",
+  "enlightens",
+  "photocopies",
+  "misfiles",
+  "stamps",
+  "countersigns",
+  "anoints",
+  "perplexes",
+  "rubberstamps",
+  "immanentizes",
+  "contradicts",
+  "ordains",
+  "subpoenas",
+  "baptizes",
+  "illuminates",
+  "snubs",
+  "juggles",
+  "mislabels",
+  "outranks",
+  "blesses"
+]), ADJECTIVES = Object.freeze([
+  "sacred",
+  "golden",
+  "eristic",
+  "aneristic",
+  "official",
+  "unofficial",
+  "fnordian",
+  "holy",
+  "profane",
+  "confused",
+  "bureaucratic",
+  "primordial",
+  "genuine",
+  "authorized",
+  "forbidden",
+  "misfiled",
+  "pentagonal",
+  "chaotic",
+  "orderly",
+  "erisian",
+  "illuminated",
+  "apocryphal",
+  "redundant",
+  "invisible",
+  "incorrigible"
+]), OBJECTS = Object.freeze([
+  "hot dog bun",
+  "golden apple",
+  "chao",
+  "hodge",
+  "podge",
+  "fnord",
+  "pineal gland",
+  "flax",
+  "five tons of flax",
+  "pentagon",
+  "apple",
+  "document",
+  "memo",
+  "rubber stamp",
+  "filing cabinet",
+  "paperwork",
+  "triplicate",
+  "carbon copy",
+  "photocopier",
+  "stapler",
+  "paperclip",
+  "inkwell",
+  "seal",
+  "signature",
+  "countersignature",
+  "bureau",
+  "department",
+  "committee",
+  "subcommittee",
+  "cabal",
+  "conspiracy",
+  "illusion",
+  "principle",
+  "paradox",
+  "koan",
+  "sermon",
+  "epistle",
+  "scripture",
+  "commandment",
+  "heresy",
+  "schism",
+  "dogma",
+  "catma",
+  "miracle",
+  "revelation",
+  "vision",
+  "omen",
+  "prophecy",
+  "pope card",
+  "hierarchy",
+  "disorganization",
+  "order",
+  "disorder",
+  "confusion",
+  "aftermath",
+  "calendar",
+  "holyday",
+  "season",
+  "weekday",
+  "turkey",
+  "curse",
+  "blessing",
+  "snub",
+  "wedding",
+  "feast",
+  "banquet",
+  "invitation",
+  "apple cart",
+  "horse",
+  "bowling alley",
+  "bowling ball",
+  "chimpanzee",
+  "scroll",
+  "void",
+  "abyss",
+  "grid",
+  "window",
+  "mirror",
+  "lens",
+  "map",
+  "territory",
+  "menu",
+  "meal",
+  "sandwich",
+  "mustard",
+  "cabbage",
+  "pebble",
+  "joke",
+  "riddle",
+  "punchline",
+  "laughter",
+  "nonsense",
+  "gibberish",
+  "glossolalia",
+  "enigma",
+  "number",
+  "law",
+  "loophole",
+  "footnote",
+  "appendix",
+  "erratum",
+  "typo",
+  "rumor",
+  "secret",
+  "password",
+  "key",
+  "lock",
+  "door",
+  "staircase",
+  "tower",
+  "pyramid",
+  "eye",
+  "hand",
+  "finger",
+  "thumb",
+  "legion",
+  "disciple",
+  "deacon",
+  "priest",
+  "polyfather",
+  "episkopos",
+  "saint",
+  "apostle",
+  "goddess",
+  "mystery"
+]), SALAD = Object.freeze([
+  "fnord",
+  "hodge",
+  "podge",
+  "chao",
+  "eris",
+  "kallisti",
+  "apple",
+  "flax",
+  "bun",
+  "pineal",
+  "pope",
+  "mojo",
+  "mung",
+  "zara",
+  "thud",
+  "mal",
+  "omar",
+  "gulik",
+  "norton",
+  "hail",
+  "discord",
+  "chaos",
+  "order",
+  "grid",
+  "snub",
+  "curse",
+  "turkey",
+  "five",
+  "fives",
+  "flux",
+  "afflux",
+  "sweetmorn",
+  "boomtime",
+  "pungenday",
+  "prickle",
+  "orange",
+  "tib",
+  "saint",
+  "bureau",
+  "stamp",
+  "memo",
+  "seal",
+  "cabal",
+  "legion",
+  "deacon",
+  "priest",
+  "goddess",
+  "golden",
+  "sacred",
+  "eristic",
+  "aneristic",
+  "illusion",
+  "paradox",
+  "koan",
+  "catma",
+  "dogma",
+  "heresy",
+  "schism",
+  "miracle",
+  "vision",
+  "omen",
+  "pebble",
+  "scroll",
+  "chimp",
+  "void",
+  "joke",
+  "riddle",
+  "laugh",
+  "nonsense",
+  "gibber",
+  "enigma",
+  "law",
+  "footnote",
+  "typo",
+  "rumor",
+  "secret",
+  "key",
+  "door",
+  "tower",
+  "pyramid",
+  "eye",
+  "hand",
+  "finger",
+  "thumb",
+  "apostle",
+  "mystery",
+  "syadasti",
+  "zarathud",
+  "malaclypse",
+  "greyface",
+  "pentabarf",
+  "pentagon",
+  "hotdog",
+  "mustard",
+  "wedding",
+  "feast",
+  "banquet",
+  "horse",
+  "cart",
+  "troy",
+  "paris",
+  "zeus",
+  "hera",
+  "athena",
+  "principia",
+  "poee",
+  "episkopos",
+  "polyfather",
+  "disciple",
+  "yold",
+  "ddate",
+  "aftermath",
+  "confusion",
+  "mungday",
+  "mojoday",
+  "syaday",
+  "zaraday",
+  "maladay",
+  "chaoflux",
+  "discoflux",
+  "confuflux",
+  "bureflux",
+  "erisian",
+  "illuminati",
+  "ewige"
+]);
+
+// src/core/chaos.js
+var ROUNDS = 23, NONCE_BYTES = 10, TAG_BYTES = 10, VERSION = 1, MAX_TEXT_BYTES = 5 * 5 * 5 * 23, RATE = 136, BLOCK = RATE - 1, DOMAIN = "betterDiscordia Chaos Speak v1", utf8 = (text) => new TextEncoder().encode(text), STANDARD_KEY = Uint8Array.of(75, 65, 76, 76, 73, 83, 84, 73);
+function framed(...parts2) {
+  let out = new Uint8Array(parts2.reduce((n, p) => n + 2 + p.length, 0)), at = 0;
+  for (let p of parts2) {
+    if (p.length > 65535) throw new RangeError("too long to frame");
+    out[at++] = p.length >> 8, out[at++] = p.length & 255, out.set(p, at), at += p.length;
+  }
+  return out;
+}
+function begin(key, nonce, covered) {
+  let S = new Uint8Array(200), input = framed(utf8(DOMAIN), key, nonce, covered), at = 0;
+  for (; input.length - at >= RATE; at += RATE) {
+    for (let j = 0; j < RATE; j++) S[j] ^= input[at + j];
+    keccakP(S, ROUNDS);
+  }
+  let rest = input.length - at;
+  for (let j = 0; j < rest; j++) S[j] ^= input[at + j];
+  return S[rest] ^= 35, S[RATE - 1] ^= 128, keccakP(S, ROUNDS), S;
+}
+function duplex(S, data, unsealing) {
+  let out = new Uint8Array(data.length), blocks = Math.max(1, Math.ceil(data.length / BLOCK));
+  for (let i = 0; i < blocks; i++) {
+    let start = i * BLOCK, size = Math.min(BLOCK, data.length - start);
+    for (let j = 0; j < size; j++) {
+      let mixed = data[start + j] ^ S[j];
+      out[start + j] = mixed, S[j] = unsealing ? data[start + j] : mixed;
+    }
+    S[size] ^= i === blocks - 1 ? 23 : 5, S[RATE - 1] ^= 128, keccakP(S, ROUNDS);
+  }
+  return out;
+}
+var coveredBy = (flags, header) => {
+  let h = utf8(header), out = new Uint8Array(1 + h.length);
+  return out[0] = flags, out.set(h, 1), out;
+};
+function seal({ key, nonce, header, text, sealed = !1 }) {
+  if (nonce.length !== NONCE_BYTES) throw new RangeError(`the nonce is ${NONCE_BYTES} bytes`);
+  let flags = VERSION << 4 | (sealed ? 1 : 0), S = begin(key, nonce, coveredBy(flags, header)), body = duplex(S, text, !1), out = new Uint8Array(1 + NONCE_BYTES + body.length + TAG_BYTES);
+  return out[0] = flags, out.set(nonce, 1), out.set(body, 1 + NONCE_BYTES), out.set(S.subarray(0, TAG_BYTES), 1 + NONCE_BYTES + body.length), out;
+}
+function unseal({ payload, header, keyFor }) {
+  if (payload.length < 1 + NONCE_BYTES + TAG_BYTES) return { ok: !1, reason: "garbled" };
+  let flags = payload[0];
+  if (flags >> 4 !== VERSION || flags & 14) return { ok: !1, reason: "version" };
+  let sealed = (flags & 1) === 1, key = keyFor(sealed);
+  if (!key) return { ok: !1, reason: "no_seed", sealed };
+  let nonce = payload.subarray(1, 1 + NONCE_BYTES), body = payload.subarray(1 + NONCE_BYTES, payload.length - TAG_BYTES), stamp2 = payload.subarray(payload.length - TAG_BYTES), S = begin(key, nonce, coveredBy(flags, header)), text = duplex(S, body, !0), differs = 0;
+  for (let j = 0; j < TAG_BYTES; j++) differs |= S[j] ^ stamp2[j];
+  return differs !== 0 ? { ok: !1, reason: "stamp", sealed } : { ok: !0, text, sealed };
+}
+var GROUP_BITS = 23, GROUP_VALUES = 25 ** 5, TWIST = 23, UNTWIST = (() => {
+  for (let k = 1; ; k++) if ((k * GROUP_VALUES + 1) % TWIST === 0) return (k * GROUP_VALUES + 1) / TWIST;
+})();
+function toGroups(bytes) {
+  let groups = [], held = 0, bits = 0, push = (value, width) => {
+    for (held = held * 2 ** width + value, bits += width; bits >= GROUP_BITS; ) {
+      let spare = 2 ** (bits - GROUP_BITS), group = Math.floor(held / spare);
+      groups.push(group * TWIST % GROUP_VALUES), held -= group * spare, bits -= GROUP_BITS;
+    }
+  };
+  for (let b of bytes) push(b, 8);
+  return push(1, 1), bits && push(0, GROUP_BITS - bits), groups;
+}
+function fromGroups(groups) {
+  if (!groups.length) return null;
+  let all = new Uint8Array(groups.length * GROUP_BITS);
+  for (let g = 0; g < groups.length; g++) {
+    let numeral = groups[g];
+    if (!Number.isInteger(numeral) || numeral < 0 || numeral >= GROUP_VALUES) return null;
+    let value = numeral * UNTWIST % GROUP_VALUES;
+    if (value >= 2 ** GROUP_BITS) return null;
+    for (let b = 0; b < GROUP_BITS; b++) all[g * GROUP_BITS + b] = Math.floor(value / 2 ** (GROUP_BITS - 1 - b)) % 2;
+  }
+  let end = all.length - 1;
+  for (; end >= 0 && all[end] === 0; ) end--;
+  if (end < all.length - GROUP_BITS || end % 8 !== 0) return null;
+  let bytes = new Uint8Array(end / 8);
+  for (let i = 0; i < bytes.length; i++) {
+    let byte = 0;
+    for (let b = 0; b < 8; b++) byte = byte * 2 + all[i * 8 + b];
+    bytes[i] = byte;
+  }
+  return bytes;
+}
+var LETTERS = "ABCDEFGHIKLMNOPQRSTUVWXYZ", writeFives = (groups) => groups.map((numeral) => {
+  let word = "";
+  for (let left = numeral, i = 0; i < 5; i++, left = Math.floor(left / 25)) word = LETTERS[left % 25] + word;
+  return word;
+}).join(" ");
+function readFives(body) {
+  let groups = [];
+  for (let word of body.split(/\s+/)) {
+    if (word.length !== 5) return null;
+    let numeral = 0;
+    for (let letter of word) {
+      let digit = LETTERS.indexOf(letter);
+      if (digit === -1) return null;
+      numeral = numeral * 25 + digit;
+    }
+    groups.push(numeral);
+  }
+  return groups;
+}
+var low = (words) => words.toLowerCase(), LEFT = new Map(SUBJECTS.flatMap((s, i) => VERBS.map((v, j) => [low(`${s} ${v}`), i * VERBS.length + j]))), RIGHT = new Map(ADJECTIVES.flatMap((a, i) => OBJECTS.map((o, j) => [low(`${a} ${o}`), i * OBJECTS.length + j]))), HALF = VERBS.length * SUBJECTS.length, writeSentences = (groups) => groups.map((numeral) => {
+  let left = Math.floor(numeral / HALF), right = numeral % HALF, subject = SUBJECTS[Math.floor(left / VERBS.length)];
+  return `${subject[0].toUpperCase()}${subject.slice(1)} ${VERBS[left % VERBS.length]} the ${ADJECTIVES[Math.floor(right / OBJECTS.length)]} ${OBJECTS[right % OBJECTS.length]}.`;
+}).join(" ");
+function readSentences(body) {
+  let groups = [];
+  for (let raw of body.split(".")) {
+    let sentence = low(raw).replace(/\s+/g, " ").trim();
+    if (!sentence) continue;
+    let numeral = null;
+    for (let at = sentence.indexOf(" the "); at !== -1 && numeral === null; at = sentence.indexOf(" the ", at + 1)) {
+      let left = LEFT.get(sentence.slice(0, at)), right = RIGHT.get(sentence.slice(at + 5));
+      left !== void 0 && right !== void 0 && (numeral = left * HALF + right);
+    }
+    if (numeral === null) return null;
+    groups.push(numeral);
+  }
+  return groups;
+}
+var SALAD_AT = new Map(SALAD.map((word, i) => [word, i]));
+function writeSalad(groups) {
+  let digits = [];
+  for (let numeral of groups) for (let i = 9; i >= 0; i--) digits.push(Math.floor(numeral / 5 ** i) % 5);
+  for (; digits.length % 3; ) digits.push(0);
+  let words = [];
+  for (let i = 0; i < digits.length; i += 3) words.push(SALAD[digits[i] * 25 + digits[i + 1] * 5 + digits[i + 2]]);
+  return words.join(" ");
+}
+function readSalad(body) {
+  let digits = [];
+  for (let word of low(body).split(/\s+/)) {
+    let n = SALAD_AT.get(word);
+    if (n === void 0) return null;
+    digits.push(Math.floor(n / 25), Math.floor(n / 5) % 5, n % 5);
+  }
+  let count = Math.floor(digits.length / 10);
+  if (digits.length - count * 10 > 2 || digits.slice(count * 10).some((d) => d !== 0)) return null;
+  let groups = [];
+  for (let g = 0; g < count; g++) {
+    let numeral = 0;
+    for (let i = 0; i < 10; i++) numeral = numeral * 5 + digits[g * 10 + i];
+    groups.push(numeral);
+  }
+  return groups;
+}
+var FORMS = Object.freeze(["sentences", "salad", "fives"]), WRITE = { sentences: writeSentences, salad: writeSalad, fives: writeFives }, READ = { sentences: readSentences, salad: readSalad, fives: readFives };
+var MARK = "fnord", WHOLE = /^\s*(?:-#\s*)?(ODD#[ \t]+\S[^\n]*?)\s+fnord\s*([\s\S]*)$/;
+function parts(content) {
+  let m = WHOLE.exec(String(content ?? ""));
+  if (!m) return null;
+  let body = m[2].trim();
+  if (!body) return null;
+  let form = /^[A-IK-Z]{5}(?:\s+[A-IK-Z]{5})*$/.test(body) ? "fives" : body.includes(".") ? "sentences" : "salad";
+  return { header: m[1].replace(/\s+/g, " ").trim(), body, form };
+}
+var looksChaotic = (content) => typeof content == "string" && content.length < 9e3 && content.includes("ODD#") && parts(content) !== null;
+function encode({ text, key, sealed = !1, nonce, odd, form = "auto", limit = 2e3 }) {
+  let bytes = utf8(String(text));
+  if (!bytes.length) return { ok: !1, reason: "empty" };
+  if (bytes.length > MAX_TEXT_BYTES) return { ok: !1, reason: "too_long", limit };
+  let header = String(odd).replace(/\s+/g, " ").trim(), groups = toGroups(seal({ key, nonce, header, text: bytes, sealed })), shortest = 1 / 0;
+  for (let f of form === "auto" ? FORMS : [form]) {
+    let content = `-# ${header} ${MARK}
+${WRITE[f](groups)}`;
+    if (content.length <= limit) return { ok: !0, content, form: f };
+    shortest = Math.min(shortest, content.length);
+  }
+  return { ok: !1, reason: "too_long", shortest, limit };
+}
+function decode(content, keyFor) {
+  let p = parts(content);
+  if (!p) return { ok: !1, reason: "not_chaos" };
+  let groups = READ[p.form](p.body), payload = groups && fromGroups(groups);
+  if (!payload) return { ok: !1, reason: "garbled" };
+  let r = unseal({ payload, header: p.header, keyFor });
+  if (!r.ok) return r;
+  try {
+    return { ok: !0, text: new TextDecoder("utf-8", { fatal: !0 }).decode(r.text), form: p.form, sealed: r.sealed, header: p.header };
+  } catch {
+    return { ok: !1, reason: "garbled" };
+  }
+}
+
+// src/bd/chaos.js
+var wantsChaos = (content) => typeof content == "string" && /^\s*\{chaos\}/.test(content), STRETCH = 523523, SALT = "betterDiscordia Chaos Speak v1 seed", utf82 = (text) => new TextEncoder().encode(text), WHY_NOT = Object.freeze({
+  garbled: "This looks like Chaos Speak, but some of it is not in any tongue this copy knows. Consult your pineal gland.",
+  version: "Written in a newer Chaos Speak than this copy reads.",
+  stamp: "The stamp does not match: this document was altered on the way, or was never official.",
+  stamp_sealed: "Sealed with a different seed than yours, or altered on the way.",
+  no_seed: "Sealed with a private seed. Set the same seed (Settings › Bureaucracy) to read it.",
+  no_seed_stretching: "Still stretching your seed into a key. One moment.",
+  no_seed_failed: "Your seed could not be made into a key here. Consult your pineal gland."
+});
+function chaosSpeak(app) {
+  let seed = { text: "", key: null, state: "none" }, run = 0, timer = null, patched = !1, revealed = /* @__PURE__ */ new Set(), wanted = () => String(app.settings.chaos_seed ?? "").normalize("NFKC").trim(), sync = () => {
+    let text = wanted();
+    if (text === seed.text) return;
+    let mine = ++run;
+    if (!text) {
+      seed = { text: "", key: null, state: "none" };
+      return;
+    }
+    let subtle = app.win.crypto?.subtle;
+    if (!subtle) {
+      seed = { text, key: null, state: "failed" };
+      return;
+    }
+    seed = { text, key: null, state: "stretching" }, (async () => {
+      let material = await subtle.importKey("raw", utf82(text), "PBKDF2", !1, ["deriveBits"]), bits = await subtle.deriveBits({ name: "PBKDF2", hash: "SHA-512", salt: utf82(SALT), iterations: STRETCH }, material, 256);
+      mine === run && (seed = { text, key: new Uint8Array(bits), state: "ready" }, app.started && app.rerender());
+    })().catch((e) => {
+      mine === run && (seed = { text, key: null, state: "failed" }, app.env.pineal("Chaos Speak", e, { quiet: !0 }));
+    });
+  }, keyFor = (sealed) => sealed ? seed.state === "ready" ? seed.key : null : STANDARD_KEY, outgoing = (content) => {
+    let text = content.replace(/^\s*\{chaos\}\s*/, "").trimEnd();
+    if (!text) return { ok: !1, why: "There was nothing after {chaos} to say." };
+    let random = app.win.crypto;
+    if (typeof random?.getRandomValues != "function") return { ok: !1, why: "This Discord has no source of randomness to draw a nonce from." };
+    sync();
+    let sealed = seed.text !== "";
+    if (sealed && seed.state === "stretching") return { ok: !1, why: "Your seed is still being stretched into a key. Try again in a moment." };
+    if (sealed && seed.state !== "ready") return { ok: !1, why: "Your seed could not be made into a key here." };
+    let limit = app.env.currentUser()?.premiumType === 2 ? 4e3 : 2e3, r = encode({
+      text,
+      key: sealed ? seed.key : STANDARD_KEY,
+      sealed,
+      nonce: random.getRandomValues(new Uint8Array(NONCE_BYTES)),
+      odd: app.odd.stamp(),
+      form: app.settings.chaos_form,
+      limit
+    });
+    if (r.ok) return r;
+    if (r.reason === "too_long") {
+      let tongue = app.settings.chaos_form === "auto" ? "even as five-letter groups" : "in the tongue you chose";
+      return { ok: !1, why: `Too long: ${r.shortest ? `it comes to ${r.shortest} characters ${tongue}` : `far too long ${tongue}`}, and Discord takes ${limit}.` };
+    }
+    return { ok: !1, why: "It could not be encoded." };
+  }, refuse = (content, why, edit) => {
+    app.env.toast(`Chaos Speak: ${why} Nothing was sent.`, "error"), app.win.clearTimeout(timer), timer = app.win.setTimeout(async () => {
+      if (!app.started) return;
+      (edit ? await app.env.copy(content) ? "copied" : "failed" : await app.env.insertText(content)) === "copied" && app.env.toast("Your words are on the clipboard.");
+    }, 230);
+  }, guard = (at, edit) => (self, args, original) => {
+    let msg = args[at];
+    if (!app.started || !msg || !wantsChaos(msg.content) || !app.active("composer_macros")) return original.apply(self, args);
+    let result = null;
+    try {
+      result = outgoing(msg.content);
+    } catch (e) {
+      app.env.pineal("Chaos Speak", e, { quiet: !0 });
+    }
+    return result?.ok && looksChaotic(result.content) ? (msg.content = result.content, original.apply(self, args)) : (refuse(msg.content, result?.why ?? "Something went wrong while encoding it.", edit), Promise.resolve());
+  }, rawOf = (node) => {
+    let id = idFromContent(node), channelId = idsFromMessageItem(node.closest(SEL.messageItem))?.channelId ?? currentLocation(app.win.location).channelId, stored = id && channelId ? app.env.message(channelId, id)?.content : null;
+    return { id, raw: typeof stored == "string" ? stored : theirText(node) };
+  }, note = (text) => el(app.doc, "div", { cls: "bdd-chaos-note", text }), fill = (box, raw) => {
+    let r = decode(raw, keyFor);
+    if (box.textContent = "", r.ok) {
+      box.append(el(app.doc, "div", { cls: "bdd-chaos-plain", text: r.text })), box.append(note(`Chaos Speak · ${r.sealed ? "private seed" : "standard key"} · ${r.header}`));
+      return;
+    }
+    let reason = r.reason === "no_seed" && seed.state !== "none" ? `no_seed_${seed.state}` : r.reason === "stamp" && r.sealed ? "stamp_sealed" : r.reason;
+    box.append(note(WHY_NOT[reason] ?? WHY_NOT.garbled));
+  }, surface = {
+    id: "chaosSpeak",
+    keys: ["composer_macros"],
+    scan(root) {
+      sync();
+      for (let node of within(root, SEL.messageContent)) {
+        let { id, raw } = rawOf(node), box = ourNext(node, "bdd-chaos");
+        if (!looksChaotic(raw)) {
+          box?.remove();
+          continue;
+        }
+        let show = !!app.settings.chaos_see_through || revealed.has(id), key = (shown) => `${shown ? 1 : 0}|${run}:${seed.state}|${raw.length}|${raw.slice(-60)}`;
+        if (box?.dataset.bddKey !== key(show)) {
+          if (box?.remove(), box = el(app.doc, "div", { cls: "bdd-chaos" }), box.dataset.bddKey = key(show), show) fill(box, raw);
+          else {
+            let button = el(app.doc, "button", { cls: "bdd-chaos-button", title: "Chaos Speak: read it", attrs: { type: "button" }, html: appleSvg({ size: 12, title: "Chaos Speak" }) });
+            button.append(el(app.doc, "span", { text: "Decode" }));
+            let mine = box;
+            button.addEventListener("click", (e) => {
+              e.preventDefault(), id && (revealed.add(id), revealed.size > 523 && revealed.delete(revealed.values().next().value)), mine.dataset.bddKey = key(!0), fill(mine, raw);
+            }), box.append(button);
+          }
+          node.after(box);
+        }
+      }
+    },
+    clear() {
+      sweep(app.doc, ".bdd-chaos");
+    }
+  };
+  return {
+    surface,
+    outgoing,
+    /** For the Pineal Scan. Never the seed itself. */
+    status: () => ({
+      randomness: typeof app.win.crypto?.getRandomValues == "function",
+      key: seed.text ? `a private seed (${seed.state})` : "the standard key",
+      tongue: app.settings.chaos_form,
+      sending: patched
+    }),
+    start() {
+      sync();
+      let actions = app.env.messageActions(), P2 = app.env.api?.Patcher;
+      if (!actions || typeof P2?.instead != "function") return app.env.pineal("Chaos Speak", new Error("MessageActions or Patcher.instead not found"), { quiet: !0 });
+      P2.instead(app.env.NAME, actions, "sendMessage", guard(1, !1)), P2.instead(app.env.NAME, actions, "editMessage", guard(2, !0)), patched = !0;
+    },
+    tick: sync,
+    stop() {
+      run++, app.win.clearTimeout(timer), timer = null, seed = { text: "", key: null, state: "none" }, revealed.clear(), patched = !1, surface.clear();
+    }
+    // Patcher.unpatchAll(NAME) runs once, in the app's stop().
+  };
+}
+
 // src/ui/styles.js
 function css({ hue = "#ffd700" } = {}) {
   return /^#[0-9a-f]{6}$/i.test(hue) || (hue = "#ffd700"), `
@@ -3232,6 +4055,16 @@ body.bdd-holyday #app-mount { box-shadow: inset 0 3px 0 var(--bdd-hue); }
 /* 7: ODD button */
 .bdd-odd-button { background: none; border: 0; cursor: pointer; padding: 0 5px; color: var(--interactive-normal, #b5bac1); font: 700 11px/1 monospace; }
 .bdd-odd-button:hover { color: var(--bdd-hue); }
+
+/* 8: Chaos Speak, under a message written in it */
+/* Its edges are the Apple's hue mixed with the text colour: plain gold is all but invisible on the two light Looks. */
+.bdd-chaos { display: block; margin: 5px 0 0; --bdd-chaos-edge: color-mix(in srgb, var(--bdd-hue) 50%, var(--text-default, var(--text-normal, #dbdee1))); }
+/* The box sits beside the message's text, not inside it, so it inherits none of that text's colour: each part
+   names the colour Discord (and whichever Look is on) gives message text, or it is unreadable on some themes. */
+.bdd-chaos-button { display: inline-flex; align-items: center; gap: 5px; height: 23px; padding: 0 10px; background: none; border: 1px solid var(--bdd-chaos-edge); border-radius: 5px; cursor: pointer; color: var(--text-default, var(--text-normal, #dbdee1)); font: 700 11px/1 monospace; }
+.bdd-chaos-button:hover { background: color-mix(in srgb, var(--bdd-hue) 23%, transparent); }
+.bdd-chaos-plain { white-space: pre-wrap; overflow-wrap: anywhere; padding: 5px 10px; border-left: 5px solid var(--bdd-chaos-edge); user-select: text; color: var(--text-default, var(--text-normal, #dbdee1)); font-size: 1rem; line-height: 1.375; }
+.bdd-chaos-note { font-size: 11px; padding: 5px 0 0; user-select: text; color: var(--text-muted, var(--text-subtle, #949ba4)); }
 
 /* 9: Pope Card */
 .bdd-popecard { margin: 10px; padding: 10px; border-radius: 5px; background: #f5f0e1; color: #1a1a1a; text-align: center; font: 11px/1.4 Georgia, serif;
@@ -3504,12 +4337,13 @@ function createApp(api = globalThis.BdApi, { win = globalThis, now = () => Date.
     return d.seasonIndex === 3 && d.dayOfSeason === 3;
   }, app.isToday = (ms) => dayKey(ms) === dayKey(), app.stTibsToday = () => app.state.stTibsDay === dayKey() && app.active("st_tibs_mode"), app.popeTitleToday = () => app.state.popeTitle?.day === dayKey() ? app.state.popeTitle.title : null;
   let fx = effects(app);
-  app.enigma = enigma(app), app.odd = oddTools(app), app.apple = apple(app), app.composer = composer(app);
+  app.enigma = enigma(app), app.odd = oddTools(app), app.apple = apple(app), app.composer = composer(app), app.chaos = chaosSpeak(app);
   let features = {
     fx,
     enigma: app.enigma,
     escalation: escalation(app),
     composer: app.composer,
+    chaos: app.chaos,
     odd: app.odd,
     apple: app.apple,
     keys: keys(app),
@@ -3526,7 +4360,7 @@ function createApp(api = globalThis.BdApi, { win = globalThis, now = () => Date.
       fxQueued = !1, app.started && env.safe("Effects", () => fx.tick());
     }));
   }, app.tongue = createTongue();
-  let surfaces = [...ALL_SURFACES, app.odd.surface, app.tongue], wasOn = /* @__PURE__ */ new Map(), surfaceOn = (s) => s.keys.some((k) => app.active(k)) && (s.enabled ? s.enabled(app) : !0), scanAll = (root) => {
+  let surfaces = [...ALL_SURFACES, app.odd.surface, app.chaos.surface, app.tongue], wasOn = /* @__PURE__ */ new Map(), surfaceOn = (s) => s.keys.some((k) => app.active(k)) && (s.enabled ? s.enabled(app) : !0), scanAll = (root) => {
     for (let s of surfaces) wasOn.get(s) && env.safe(`Surface ${s.id}`, () => s.scan(root, app));
   };
   app.started = !1, app.reconcile = () => {
@@ -3536,7 +4370,7 @@ function createApp(api = globalThis.BdApi, { win = globalThis, now = () => Date.
         !on && wasOn.get(s) && env.safe(`Surface ${s.id}`, () => s.clear(app)), wasOn.set(s, on);
       }
       doc.body && scanAll(doc.body), env.safe("Effects", () => fx.tick());
-      for (let f of [features.look, features.widget, features.title, features.banner, features.apple]) env.safe("Tick", () => f.tick?.());
+      for (let f of [features.look, features.widget, features.title, features.banner, features.apple, features.chaos]) env.safe("Tick", () => f.tick?.());
     }
   }, app.rerender = () => {
     app.renderKey++, app.reconcile();
@@ -3603,7 +4437,9 @@ function createApp(api = globalThis.BdApi, { win = globalThis, now = () => Date.
     let check = (label, ok) => lines.push(`  ${label.padEnd(18)} ${ok ? "found" : "MISSING"}`);
     check("Dispatcher", env.dispatcher()), check("MessageActions", env.messageActions()), check("MessageStore", env.store("MessageStore")), check("UserStore", env.store("UserStore")), check("ChannelStore", env.store("ChannelStore")), check("ComponentDispatch", env.componentDispatch()), check("BdApi.Patcher", api?.Patcher), check("BdApi.ContextMenu", api?.ContextMenu?.patch), check("BdApi.Data", api?.Data), lines.push("", "The 23 Enigma:");
     let en = app.enigma.status(), still = !!(app.settings.respect_reduced_motion && win.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
-    lines.push(`  watching messages  ${en.listening ? "yes (this channel only)" : "NO: Dispatcher missing, so only the button and the Apple can fire it"}`), lines.push(`  tilt               ${app.active("enigma_23") ? still ? "held still: the system asks for reduced motion (Chaos › Respect reduced motion)" : "on" : "off (feature off, or intensity below 4)"}`), lines.push(`  last fired         ${en.last ? `${Math.round((app.now() - en.last.at) / 6e4)} min ago, by ${app.enigma.describe(en.last.reasons)}${en.last.tilted ? "" : ", without the tilt"}` : "not this session"}`), lines.push("  fires on           a 23-word message, one sent at 23:23, or one whose ID ends in 23"), lines.push("", "The Look:");
+    lines.push(`  watching messages  ${en.listening ? "yes (this channel only)" : "NO: Dispatcher missing, so only the button and the Apple can fire it"}`), lines.push(`  tilt               ${app.active("enigma_23") ? still ? "held still: the system asks for reduced motion (Chaos › Respect reduced motion)" : "on" : "off (feature off, or intensity below 4)"}`), lines.push(`  last fired         ${en.last ? `${Math.round((app.now() - en.last.at) / 6e4)} min ago, by ${app.enigma.describe(en.last.reasons)}${en.last.tilted ? "" : ", without the tilt"}` : "not this session"}`), lines.push("  fires on           a 23-word message, one sent at 23:23, or one whose ID ends in 23"), lines.push("", "Chaos Speak:");
+    let cs = app.chaos.status();
+    lines.push(`  {chaos} on send    ${app.active("composer_macros") ? cs.sending ? "on" : "NO: MessageActions or Patcher.instead missing" : "off (composer macros are off, or intensity is below 2)"}`), lines.push(`  written under      ${cs.key}`), lines.push(`  tongue             ${cs.tongue}`), lines.push(`  randomness         ${cs.randomness ? "found" : "MISSING: nothing can be sent"}`), lines.push("", "The Look:");
     let lk = app.active("erisian_look") ? lookById(app.look.current()) : null;
     lines.push(`  ${lk ? `${lk.name} (${lk.season === null ? "St. Tib's" : lk.apostle}), mode "${app.settings.look_mode}"` : "off"}`);
     for (let [k, sel] of Object.entries(THEME_SEL)) lines.push(`  ${k.padEnd(18)} ${String(doc.querySelectorAll(sel).length).padStart(4)}`);
@@ -3615,8 +4451,8 @@ function createApp(api = globalThis.BdApi, { win = globalThis, now = () => Date.
       }
       let rgb = (hex) => /^#[0-9a-f]{6}$/i.test(hex) ? `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})` : hex, want = rgb(lk.palette.base), taken = ["base", "floor", "raised", "chat"].find((k) => rgb(lk.palette[k]) === got), named = (n) => `<${n.tagName.toLowerCase()}${n.id ? `#${n.id}` : ""}${typeof n.className == "string" && n.className.trim() ? `.${n.className.trim().split(/\s+/)[0]}` : ""}>`, where = !painter || painter === side ? "" : painter === doc.body || painter === doc.documentElement ? ", read from the page itself (nothing nearer is painted, so this says little)" : `, painted by ${named(painter)} around it`;
       if (lines.push(`  sidebar colour     ${side ? got ? `${got}${where}: ${taken ? `the Look's ${taken} colour, taken` : `not one of the Look's (its sidebar colour is ${want})`}` : "nothing painted behind the sidebar" : "no sidebar on screen"}`), side) {
-        let cs = win.getComputedStyle?.(side);
-        lines.push(`  its variables      ${["--background-base-lower", "--background-secondary", "--bg-base-secondary"].map((v) => `${v}: ${cs?.getPropertyValue?.(v)?.trim() || "unset"}`).join(", ")}`);
+        let cs2 = win.getComputedStyle?.(side);
+        lines.push(`  its variables      ${["--background-base-lower", "--background-secondary", "--bg-base-secondary"].map((v) => `${v}: ${cs2?.getPropertyValue?.(v)?.trim() || "unset"}`).join(", ")}`);
       }
     }
     if (lines.push(`  Erisian tongue     ${app.active("erisian_tongue") ? `${app.tongue.stats.renamed} labels renamed this session` : "off"}`), app.revelation) {

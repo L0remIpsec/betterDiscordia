@@ -29,7 +29,7 @@ Each [release](https://github.com/L0remIpsec/betterDiscordia/releases) has two b
 
 **Self-protection (0.5.1).** If Discord dies within 23 seconds of the plugin starting, the next start comes up in Greyface instead of crashing again. If the plugin logs 23 errors in 23 seconds, it switches itself to Greyface. Its error log is saved, and the next Pineal Scan shows the previous session's errors. The scan also shows the plugin's scan cost and Discord's memory use.
 
-Client mods break Discord's Terms of Service, so any BetterDiscord plugin carries some account risk. This one never acts on your account: no automatic messages, status changes or Discord API calls. Macros only change text you typed and chose to send.
+Client mods break Discord's Terms of Service, so any BetterDiscord plugin carries some account risk. This one never acts on your account: no automatic messages, status changes or Discord API calls. Macros only change text you typed and chose to send, and so does Chaos Speak, which encodes it or refuses to send it.
 
 ### Network and privacy
 
@@ -44,7 +44,7 @@ Client mods break Discord's Terms of Service, so any BetterDiscord plugin carrie
 ```
 npm install
 npm run build            # both builds: dist/betterDiscordia.plugin.js and dist/betterDiscordia-offline.plugin.js
-npm test                 # build, then 75 tests
+npm test                 # build, then 89 tests
 npm run deploy           # build, then copy the standard build into BetterDiscord's plugins folder (it reloads on its own)
 npm run deploy:offline   # the same with the offline build (installed under the same file name, so never both)
 npm run test:all-zones   # the same in UTC, New York, London, Lord Howe, Chatham, Kathmandu and Kiritimati (UTC+14)
@@ -70,10 +70,11 @@ Until step 1 has been done, the standard build can only *tell* people about a Re
 
 | Path | What |
 | --- | --- |
-| `src/core/` | Pure logic, no DOM: calendar (`ddate.js`), format strings (`format.js`), holydays, ODD#, macros, the Apple Table, the Law of Fives prover, omens, escalation, fnord placement, intensity gating, which Look when (`looks.js`), translation (`lexicon.js`), versions and release picking (`revelation.js`) |
-| `src/data/` | Whollydays, 25 passages from the Principia checked against the PDF, the six Looks (`looks.js`) and the Erisian dictionary (`lexicon.js`) |
+| `src/core/` | Pure logic, no DOM: calendar (`ddate.js`), format strings (`format.js`), holydays, ODD#, macros, the Apple Table, the Law of Fives prover, omens, escalation, fnord placement, intensity gating, which Look when (`looks.js`), translation (`lexicon.js`), versions and release picking (`revelation.js`), Chaos Speak's permutation, cipher and tongues (`keccak.js`, `chaos.js`) |
+| `src/data/` | Whollydays, 25 passages from the Principia checked against the PDF, the six Looks (`looks.js`), the Erisian dictionary (`lexicon.js`) and the words Chaos Speak is written in (`tongues.js`) |
 | `src/bd/selectors.js` | Every guess about Discord's DOM, in one file, including where the Looks put their ornaments (`THEME_SEL`) |
 | `src/bd/tongue.js` | The Erisian tongue: renames Discord's labels in place and puts them back |
+| `src/bd/chaos.js` | Chaos Speak in Discord: `{chaos}` on the way out, the Decode button on the way in, the private seed |
 | `src/bd/revelation.js` | Revelations: the optional, signed updater. Standard build only; compiled out of the offline build |
 | `src/data/release-key.js` | The public half of the release signing key (written by `npm run keygen`) |
 | `src/bd/env.js` | The only code that touches BdApi or Discord's webpack; a missing API turns one feature off, not the plugin |
@@ -89,6 +90,27 @@ Until step 1 has been done, the standard build can only *tell* people about a Re
 ## How it decorates without breaking React
 
 It never edits or removes Discord's own nodes. It hides them with a `data-bdd-hidden` attribute (tagged with which surface hid it) and puts its own node beside them. Text it does change, such as unread badges and "is typing…", is changed in place and restored on stop. One MutationObserver, batched per animation frame, finds new nodes. A full rescan runs every 5 seconds (Law of Fives). Every surface is idempotent, so rescanning changes nothing. `stop()` removes every node, style, patch, subscription, listener and timer. The smoke test checks that.
+
+## 0.8.0
+
+- **Chaos Speak.** Start a message with `{chaos}` and it is sent as gibberish that any other copy of the plugin can read back: an ODD# in small print, then sentences such as "Zarathud defenestrates the sacred hot dog bun." Under each such message the plugin puts a **Decode** button; **See through Chaos Speak** (Settings › Bureaucracy) decodes them as they appear. What was written is shown as plain text and nothing else: no markup, no links, no pings.
+- **It is not a secret unless you make it one.** The standard key is the word on the apple, KALLISTI. It is in every copy of the plugin and in this repository, so anyone who installs the plugin reads standard Chaos Speak. Set a **private seed** and only people who set the same seed can read what you send; they still read standard messages too. The seed is kept as plain text in BetterDiscord's data file. The cipher is this project's own arrangement of a standard part, and nobody has audited it: do not put anything that matters behind it.
+- **Three tongues, the most words that fit.** Sentences hold about 19 words of yours in a 2,000-character message, plain word salad about 42, five-letter groups about 164; twice that with Nitro. The plugin uses the first that fits, or you can fix one in the settings.
+- **Encoded or not at all.** If a `{chaos}` message cannot be encoded (too long for every tongue, a seed still being made into a key, anything unexpected), it is not sent, a toast says why, and the words are put back in the message box (for an edit, on the clipboard). It is never sent as plain text instead. Only the text is encoded: a file attached to the message goes out as it is. Other macros inside it are expanded first. With composer macros switched off, `{chaos}` is ordinary text like every other macro.
+- **New macro `{quote}`:** a random passage from the Principia as a quote block, with where it is from in small print under it. Like `{pope}`, it moves onto lines of its own.
+- Chaos Speak and `{quote}` are part of feature 8 (macros), so the count stays at 35.
+
+### How Chaos Speak is put together
+
+More than the job needs, at every step.
+
+1. **The cipher** is a duplex sponge on Keccak-p[1600, 23]: the permutation inside SHA-3 (a 5 × 5 state, five steps to a round), run for 23 rounds where SHA-3 runs 24. The rate is 136 bytes. The state first takes in, each behind a two-byte length, the string `betterDiscordia Chaos Speak v1`, the key, a 10-byte random nonce, and a flags byte followed by the header line; that input is padded with `0x23`. The text then goes through in blocks of up to 135 bytes: each is XORed with the state, the ciphertext takes its place in the state, the block is closed with `0x05` (`0x17` for the last one) and the state is permuted. The first 10 bytes of the state after the last block are the stamp. What is carried: flags (1 byte: version 1 in the high half, the lowest bit set for a private seed), nonce (10), ciphertext, stamp (10).
+2. **Groups.** Those bytes, a closing 1 bit and zeros to fill, are cut into numbers of 23 bits. Each is multiplied by 23 modulo 25⁵, which changes nothing about what it carries and means every word in the lists gets used. Five letters of a 25-letter alphabet (no J) spell one group: 2²³ < 25⁵ < 2²⁴.
+3. **Tongues.** A group is one sentence, subject · verb · adjective · object, from lists of 125, 25, 25 and 125: 125 × 25 × 25 × 125 = 25⁵, so every group is exactly one sentence. Or its ten base-5 digits go three at a time into plain words from a list of 125. Or it stays five letters.
+4. **The message** is `-# ODD# … fnord`, a line break, and the body. The ODD# is yours at the moment of sending. The stamp covers it, and the flags byte.
+5. **A private seed** is made into a key with PBKDF2-HMAC-SHA-512: the seed (NFKC, trimmed) as the password, `betterDiscordia Chaos Speak v1 seed` as the salt, 523,523 rounds, 32 bytes. The browser's own PBKDF2 does it, once, when you set the seed.
+
+The word lists (`src/data/tongues.js`) are part of the format: a word's place in its list is the number it stands for. The format is frozen from this release on. `test/chaos.test.js` holds exact messages that must keep being written and read the same way, checks the permutation against SHA3-256, SHA3-512 and SHAKE256 at 24 rounds, and changes every letter of a message to see that it stops opening. Nothing in the format depends on the date, the time zone or a setting.
 
 ## 0.7.1
 
@@ -188,7 +210,7 @@ All 35 are on at install, at Eristic Intensity 5.
 | 5 | Julian / Gregorian orthodoxy | 1 | setting |
 | 6 | Holyday banner and accent | 2 | own banner |
 | 7 | ODD# button and "Copy as Official Discordian Document" | 2 | chat bar DOM, BdApi.ContextMenu |
-| 8 | Macros `{ddate}` `{yold}` `{odd}` `{holyday}` `{hail}` `{pope}` | 2 | Patcher on sendMessage / editMessage |
+| 8 | Macros `{ddate}` `{yold}` `{odd}` `{holyday}` `{hail}` `{pope}` `{quote}`, and `{chaos}` to send a message in Chaos Speak | 2 | Patcher on sendMessage / editMessage; a Decode button beside the message |
 | 9 | Pope Cards (yours shows your title) | 2 | popout DOM |
 | 10 | Sacred Chao on Home and spinners | 3 | DOM |
 | 11 | Fnords, invisible; "See the fnords" | 3 | DOM, at seams between Discord's nodes |
@@ -222,6 +244,8 @@ Features 21–32 also need the **Things nobody asked for** switch, which is on.
 ## What is verified, and what only Discord can verify
 
 **Verified here.** The calendar was checked against every day from 1900 to 2400 in both orthodoxies, with round trips, in six time zones, and against the Principia's own converter chart on page 00034. So were the format strings, ODD# (including the Principia's `ODD# II/2, xii; 68Chs3136` style), the Apple Table odds over 100,000 rolls, and the rest of the core. The built plugin file was loaded the way BetterDiscord loads it, into a fake Discord page. Every feature was exercised there, and `stop()` left no trace.
+
+**Checked live (0.8.0).** In Discord itself: a `{chaos}` message sent as sentences, with its header in small print; decoding it with the button; other macros expanded before encoding; a private seed (sealed, read with it, refused without it); a refused send (nothing sent, the message box still usable, the words back once, several paragraphs included); and a message with a file attached, whose text is encoded like any other. Chaos Speak also ran in real Chrome on a mock page, both builds, on all six Looks: the three tongues, decoding, the seed, and the colours of the decoded text. Word salad and five-letter groups have not been sent through Discord itself, only through that page.
 
 **Needs a live check (0.6.0).** The Looks and the tongue were rendered in real Chrome on a mock Discord page (`tools/`), and the built plugin ran through the fake-Discord, React and soak tests. What only real Discord can confirm is which of its CSS variable names and class names this build uses. The Pineal Scan now has a **The Look** section: how many elements each ornament selector finds, and the colour Discord's sidebar actually got next to the colour the Look wants. If the colours are right but a texture is missing, that ornament's selector in `THEME_SEL` needs adjusting. If the colours themselves are wrong, Discord has renamed its variables, and `VAR_MAP` in `ui/theme.js` needs the new names. It also counts how many labels the tongue has renamed.
 

@@ -84,7 +84,7 @@ test('macros', () => {
   const ctx = { date: new Date(2026, 10, 3, 12), userName: 'Thraxx', random: () => 0 };
   const { text, expanded } = expandMacros('{ddate} | {yold} | {odd} | {holyday} | {hail} | {d5} | {fnord}', ctx);
   assert.equal(text, 'Boomtime, The Aftermath 15, 3192 YOLD | 3192 YOLD | ODD# III(c)/5,v;11:03:26 | no holyday today, which is itself suspicious | Hail Eris! All Hail Discordia! — Pope Thraxx | \u{1F3B2} 1 | fnord');
-  assert.deepEqual(expanded, MACROS.filter((m) => m !== 'pope'));
+  assert.deepEqual(expanded, MACROS.filter((m) => m !== 'pope' && m !== 'quote'));
   // {pope}: the Principia's card as a quote block, on lines of its own
   const card = expandMacros('{pope}', { ...ctx, poeeTitle: 'Pope' }).text;
   assert.equal(card, [
@@ -101,6 +101,20 @@ test('macros', () => {
   assert.equal(expandMacros('`{pope}`', ctx).text, '`{pope}`', 'code stays');
   assert.equal(expandMacros('`{odd}` and ```\n{ddate}\n``` stay', ctx).text, '`{odd}` and ```\n{ddate}\n``` stay');
   assert.equal(expandMacros('{holyday}', { date: new Date(2026, 0, 5) }).text, 'Mungday');
+  // {quote}: a passage from the Principia as a quote block, its source in small print, on lines of its own
+  const first = expandMacros('{quote}', ctx).text;
+  assert.equal(first, `> ${PASSAGES[0].text}\n> -# ${PASSAGES[0].source}`);
+  assert.equal(expandMacros('as it is written {quote} amen', ctx).text, `as it is written\n${first}\namen`);
+  assert.equal(expandMacros('`{quote}`', ctx).text, '`{quote}`', 'code stays');
+  PASSAGES.forEach((p, i) => {
+    const block = expandMacros('{quote}', { ...ctx, random: () => (i + 0.5) / PASSAGES.length }).text;
+    const lines = block.split('\n');
+    assert.equal(lines.length, p.text.split(' / ').length + 1, `passage ${i}: one line for each of its lines, and one for where it is from`);
+    for (const line of lines) assert.match(line, /^> \S/, `passage ${i}: every line is in the quote`);
+    assert.ok(lines.at(-1).startsWith('> -# '), `passage ${i}: the source is the small print`);
+    assert.doesNotMatch(block, /@(?!\u200b)/, 'and nothing in it can ping');
+    assert.ok(block.length < 2000);
+  });
   assert.equal(expandMacros('{nope} {ODD}', ctx).text, '{nope} {ODD}');
   // Code is whatever Discord shows as code: a run of n backticks, closed by the next run of exactly n
   for (const code of ['``{yold}``', '``a `{yold}` b``', '`two\nlines {yold}`', '```js\n{yold}```', '````{yold}````']) {

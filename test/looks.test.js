@@ -400,3 +400,16 @@ test('the hue is checked where it becomes CSS', () => {
   }
   assert.match(css(), /--bdd-hue: #ffd700;/);
 });
+
+test('Chaos Speak names its own text colours: it sits beside the message text and inherits none of it', () => {
+  const sheet = css();
+  const rule = (sel) => new RegExp(`\\${sel} \\{([^}]*)\\}`).exec(sheet)?.[1] ?? '';
+  for (const sel of ['.bdd-chaos-plain', '.bdd-chaos-button']) assert.match(rule(sel), /(?:^|; )color: var\(--text-default, var\(--text-normal, #dbdee1\)\);/, `${sel} is the colour of message text`);
+  assert.match(rule('.bdd-chaos-note'), /(?:^|; )color: var\(--text-muted, var\(--text-subtle, #949ba4\)\);/);
+  for (const sel of ['.bdd-chaos-plain', '.bdd-chaos-note', '.bdd-chaos-button']) assert.doesNotMatch(rule(sel), /opacity/, `${sel} is not dimmed any further`);
+  // Two of the Looks are light. Gold on cream cannot be seen, so the edges are gold mixed with the text colour, and hovering never turns text gold.
+  assert.match(rule('.bdd-chaos'), /--bdd-chaos-edge: color-mix\(in srgb, var\(--bdd-hue\) 50%, var\(--text-default, var\(--text-normal, #dbdee1\)\)\);/);
+  assert.match(rule('.bdd-chaos-plain'), /border-left: 5px solid var\(--bdd-chaos-edge\);/);
+  assert.match(rule('.bdd-chaos-button'), /border: 1px solid var\(--bdd-chaos-edge\);/);
+  assert.doesNotMatch(rule('.bdd-chaos-button:hover'), /(?:^|[; ])color:/);
+});

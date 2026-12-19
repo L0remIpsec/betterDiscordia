@@ -127,15 +127,26 @@ export function createEnv(api = globalThis.BdApi, win = globalThis) {
      */
     async insertText(text, { near } = {}) {
       const box = (near?.closest?.('form') ?? doc).querySelector?.('[role="textbox"][contenteditable="true"]') ?? null;
-      const want = text.trim();
-      const count = () => (box?.isConnected && want ? box.textContent.split(want).length - 1 : -1);
-      const before = count();
+      // Compared without white space: an editor makes a block of every line, so the line breaks of what it
+      // was handed are not in its text, and an empty line is a zero-width character. Looking for the text
+      // as typed would miss it, and the next way would then hand the same words over a second time.
+      const squeeze = (t) => String(t).replace(/[\s\uFEFF\u200B]+/g, '');
+      const want = squeeze(text);
+      const held = () => (box?.isConnected && want ? squeeze(box.textContent) : null);
+      const count = (now = held()) => (now === null ? -1 : now.split(want).length - 1);
+      const start = held();
+      const before = count(start);
+      // There if the text is found once more than before, or, should the editor have reshaped some of it
+      // (an emoji, a mention), if the box has grown by nearly that much.
+      const there = () => { const now = held(); return now !== null && (count(now) > before || now.length - start.length >= want.length * 0.8); };
       const arrived = async () => {
-        for (let i = 0; i < 8; i++) {
-          if (count() > before) return true;
+        // A long text takes an editor longer to draw: up to a second for the longest.
+        const looks = 8 + Math.min(32, Math.floor(want.length / 100));
+        for (let i = 0; i < looks; i++) {
+          if (there()) return true;
           await new Promise((done) => win.setTimeout(done, 25));
         }
-        return count() > before;
+        return there();
       };
       const ways = [
         () => {

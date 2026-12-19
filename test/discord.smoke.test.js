@@ -11,6 +11,10 @@ import { JSDOM } from 'jsdom';
 import { toErisian, SEASONS } from '../src/core/ddate.js';
 import { formatDdate } from '../src/core/format.js';
 import { colonDate } from '../src/core/odd.js';
+import { pbkdf2Sync } from 'node:crypto';
+import { decode, STANDARD_KEY } from '../src/core/chaos.js';
+/** The key 0.8.0 made from the seed "five tons of flax". Part of the format: if this changes, people who share a seed stop reading each other. */
+const SEED_KEY = '61e9c25c7f97916416e698ccf79936996580c054e5236daddb0dfb8009379822';
 const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const dd = (iso, fmt) => formatDdate(toErisian(new Date(iso)), fmt);
 
@@ -87,20 +91,38 @@ function fakeBd(window, settings) {
         ChannelStore: { getChannel: () => ({ guild_id: '111' }) },
       })[name] ?? null,
     },
-    Patcher: {
-      before(name, obj, method, cb) {
-        const orig = obj[method];
-        obj[method] = function patched(...args) { cb(this, args); return orig.apply(this, args); };
-        patches.push(() => { obj[method] = orig; });
-      },
-      unpatchAll() { while (patches.length) patches.pop()(); },
-    },
+    Patcher: (() => {
+      // BetterDiscord's order: every "before" patch, then the "instead" patches (the original itself when there are none).
+      const hooks = new Map();
+      const hook = (obj, method) => {
+        if (!hooks.has(obj)) hooks.set(obj, new Map());
+        const mine = hooks.get(obj);
+        if (!mine.has(method)) {
+          const h = { orig: obj[method], before: [], instead: [] };
+          mine.set(method, h);
+          obj[method] = function patched(...args) {
+            for (const cb of h.before) cb(this, args);
+            if (!h.instead.length) return h.orig.apply(this, args);
+            let out;
+            for (const cb of h.instead) out = cb(this, args, h.orig.bind(this));
+            return out;
+          };
+          patches.push(() => { obj[method] = h.orig; mine.delete(method); });
+        }
+        return mine.get(method);
+      };
+      return {
+        before(name, obj, method, cb) { hook(obj, method).before.push(cb); },
+        instead(name, obj, method, cb) { hook(obj, method).instead.push(cb); },
+        unpatchAll() { while (patches.length) patches.pop()(); },
+      };
+    })(),
     ContextMenu: {
       patch(navId, cb) { menus.set(navId, cb); return () => menus.delete(navId); },
       buildItem: (props) => ({ type: 'item', props }),
     },
   };
-  return { api, data, styles, toasts, subs, dispatcher, sent, MessageActions, originalSend, menus, patches };
+  return { api, data, styles, toasts, subs, dispatcher, sent, MessageActions, originalSend, menus, patches, messages };
 }
 
 function load(window) {
@@ -758,4 +780,228 @@ test('Pope Cards land on the profiles Discord draws now: the popout and the full
   assert.equal(document.querySelectorAll('.bdd-popecard').length, 3);
   plugin.stop();
   assert.equal(document.querySelectorAll('.bdd-popecard').length, 0);
+});
+
+test('Chaos Speak: {chaos} goes out encoded or not at all, and comes back as plain text', async (t) => {
+  const dom = new JSDOM(PAGE, { url: 'https://discord.com/channels/111/222', runScripts: 'outside-only', pretendToBeVisual: true });
+  const { window } = dom;
+  t.after(() => window.close());
+  const { document } = window;
+  window.matchMedia = () => ({ matches: false });
+  // jsdom has neither of these, and only half of crypto. Discord (Chrome) has them all.
+  window.TextEncoder = TextEncoder;
+  window.TextDecoder = TextDecoder;
+  Object.defineProperty(window, 'crypto', { value: globalThis.crypto, configurable: true });
+  const errors = [];
+  window.console.error = (...a) => errors.push(a.map(String).join(' '));
+  const bd = fakeBd(window, {});
+  bd.data.set('betterDiscordia:state', { welcomed: true, lookAnnounced: 'x' });
+  window.BdApi = bd.api;
+  // A message box that takes what it is handed, for the words a refused message gets back
+  const box = document.createElement('div');
+  box.setAttribute('role', 'textbox');
+  box.setAttribute('contenteditable', 'true');
+  box.tabIndex = 0;
+  document.querySelector('form').prepend(box);
+  // Like Discord's editor: every line of what it is given becomes a block of its own, so the line breaks
+  // are not in its text. It takes typed input and pastes alike (jsdom has no ClipboardEvent; these stand in).
+  const take = (e, text) => { e.preventDefault(); for (const line of text.split('\n')) { const block = document.createElement('div'); block.textContent = line || '\uFEFF'; box.append(block); } };
+  window.DataTransfer = class { setData(type, value) { (this.items ??= {})[type] = value; } getData(type) { return this.items?.[type] ?? ''; } };
+  window.ClipboardEvent = class extends window.Event { constructor(type, init) { super(type, init); this.clipboardData = init.clipboardData; } };
+  box.addEventListener('beforeinput', (e) => take(e, e.data));
+  box.addEventListener('paste', (e) => take(e, e.clipboardData.getData('text/plain')));
+  const copied = [];
+  window.DiscordNative = { clipboard: { copy: (text) => copied.push(text) } };
+  const plugin = new (load(window))({});
+  plugin.start();
+  await sleep(60);
+  const { app } = plugin;
+  const standard = (sealed) => (sealed ? null : STANDARD_KEY);
+  const yold = toErisian(new Date()).yold;
+
+  // 1. Out: the macros inside are expanded first, then all of it is encoded. The words themselves are nowhere in what is sent.
+  bd.MessageActions.sendMessage('222', { content: '{chaos} the password is swordfish, {yold}' });
+  const first = bd.sent.at(-1);
+  assert.match(first, /^-# ODD# III\(c\)\/5,v;\d\d:\d\d:\d\d fnord\n[A-Z][A-Za-z0-9 .-]+\.$/, 'small print, an ODD#, the mark, then sentences');
+  assert.doesNotMatch(first, /swordfish|chaos\}|YOLD/); // not "password": that one is in the tongue's own word list, and turns up by chance
+  assert.deepEqual(decode(first, standard), { ok: true, text: `the password is swordfish, ${yold} YOLD`, form: 'sentences', sealed: false, header: first.split('\n')[0].slice(3, -6) });
+  // The same words again are written differently: a fresh nonce each time
+  bd.MessageActions.sendMessage('222', { content: '{chaos} the password is swordfish, {yold}' });
+  assert.notEqual(bd.sent.at(-1).split('\n')[1], first.split('\n')[1]);
+  // Longer goes out in a shorter tongue
+  bd.MessageActions.sendMessage('222', { content: `{chaos} ${words(40)}` });
+  assert.equal(decode(bd.sent.at(-1), standard).form, 'salad');
+  bd.MessageActions.sendMessage('222', { content: `{chaos}\n${words(100)}` });
+  assert.equal(decode(bd.sent.at(-1), standard).form, 'fives');
+  assert.equal(decode(bd.sent.at(-1), standard).text, words(100));
+  // An edit is encoded the same way
+  bd.MessageActions.editMessage('222', '1230', { content: '{chaos} edited in secret' });
+  assert.match(bd.sent.at(-1), /^edit:-# ODD# /);
+  assert.equal(decode(bd.sent.at(-1).slice(5), standard).text, 'edited in secret');
+  // {chaos} anywhere but the start is not a request, and an ordinary message is left as it was
+  bd.MessageActions.sendMessage('222', { content: 'say {chaos} later' });
+  assert.equal(bd.sent.at(-1), 'say {chaos} later');
+  bd.MessageActions.sendMessage('222', { content: 'plain words' });
+  assert.equal(bd.sent.at(-1), 'plain words');
+
+  // 2. Or not at all: too long is refused, nothing is sent, and the words are handed back
+  const before = bd.sent.length;
+  const tooLong = `{chaos} ${words(400)}`;
+  const refused = bd.MessageActions.sendMessage('222', { content: tooLong });
+  assert.ok(refused instanceof window.Promise || refused instanceof Promise, 'Discord still gets a promise back');
+  assert.equal(bd.sent.length, before, 'nothing went out');
+  assert.ok(bd.toasts.some(([m, type]) => /^Chaos Speak: Too long: it comes to \d+ characters even as five-letter groups, and Discord takes 2000\. Nothing was sent\.$/.test(m) && type === 'error'), JSON.stringify(bd.toasts.at(-1)));
+  await sleep(700);
+  assert.equal(box.textContent, tooLong, 'the words are back in the box');
+  box.textContent = '';
+  // Several paragraphs come back once. (The check that they arrived must not be fooled by the line breaks
+  // the editor turns into blocks: thinking they had not arrived, it would hand them over a second time.)
+  const paragraphs = `{chaos} ${words(400)}\n\nsecond paragraph, marker-zebra\n\n${words(200)}\nlast line`;
+  bd.MessageActions.sendMessage('222', { content: paragraphs });
+  assert.equal(bd.sent.length, before);
+  await sleep(1500);
+  assert.equal(box.textContent.split('marker-zebra').length - 1, 1, 'handed back once');
+  assert.equal(box.querySelectorAll('div').length, 6, 'as the six lines it was');
+  assert.deepEqual(copied, [], 'and not put on the clipboard as well');
+  assert.ok(!bd.toasts.some(([m]) => /on the clipboard/.test(m)));
+  box.textContent = '';
+  bd.MessageActions.sendMessage('222', { content: '{chaos}   ' });
+  assert.equal(bd.sent.length, before, 'nothing after {chaos}: nothing sent');
+  // A tongue chosen by hand is not swapped for a shorter one
+  app.updateSetting('chaos_form', 'sentences');
+  bd.MessageActions.sendMessage('222', { content: `{chaos} ${words(40)}` });
+  assert.equal(bd.sent.length, before);
+  assert.ok(bd.toasts.some(([m]) => /in the tongue you chose/.test(m)));
+  app.updateSetting('chaos_form', 'auto');
+  // If encoding itself breaks, the words still do not go out in the clear
+  const realOdd = app.odd.stamp;
+  app.odd.stamp = () => { throw new Error('the bureau is closed'); };
+  bd.MessageActions.sendMessage('222', { content: '{chaos} do not leak this' });
+  assert.equal(bd.sent.length, before);
+  app.odd.stamp = realOdd;
+  await sleep(300);
+  box.textContent = '';
+
+  // 3. In: a message in Chaos Speak gets a Decode button, and nothing is decoded until it is pressed
+  const show = (id, content, onScreen = content.replace('-# ', '').replace('\n', '')) => {
+    bd.messages[id] = { id: String(id), channel_id: '222', content, author: { id: '5' }, timestamp: '2026-11-03T14:00:00.000Z' };
+    const li = document.createElement('li');
+    li.id = `chat-messages-222-${id}`;
+    const div = document.createElement('div');
+    div.id = `message-content-${id}`;
+    div.className = 'markup_c1';
+    div.textContent = onScreen;
+    li.append(div);
+    document.querySelector('ol').append(li);
+    return li;
+  };
+  const nasty = '<img src=x onerror="window.pwned=1"> <b>bold</b> @everyone https://example.org\nsecond line';
+  bd.MessageActions.sendMessage('222', { content: `{chaos} ${nasty}` });
+  const li = show(7001, bd.sent.at(-1));
+  await sleep(150);
+  const button = li.querySelector('.bdd-chaos .bdd-chaos-button');
+  assert.ok(button, 'a Decode button under the message');
+  assert.equal(li.querySelector('.bdd-chaos-plain'), null);
+  assert.equal(li.querySelector('#message-content-7001').nextElementSibling, li.querySelector('.bdd-chaos'), "beside Discord's own node, which is left as it was");
+  button.click();
+  const plain = li.querySelector('.bdd-chaos-plain');
+  assert.equal(plain.textContent, nasty, 'the words, exactly');
+  assert.equal(plain.childElementCount, 0, 'as text: no elements were made from them');
+  assert.equal(li.querySelector('.bdd-chaos').querySelectorAll('img, b, a, script, iframe').length, 0);
+  assert.equal(window.pwned, undefined);
+  assert.match(li.querySelector('.bdd-chaos-note').textContent, /^Chaos Speak · standard key · ODD# /);
+  await sleep(150);
+  assert.equal(li.querySelectorAll('.bdd-chaos').length, 1, 'rescans leave the one box');
+  assert.ok(li.querySelector('.bdd-chaos-plain'), 'and it stays read');
+  // An ordinary message, and one that only quotes a header, get nothing
+  const ordinary = show(7002, 'ODD# III(c)/5,v;11:03:26 is my favourite document');
+  const quoting = show(7003, 'he wrote "ODD# III(c)/5,v;11:03:26 fnord" and nothing else');
+  // One that was altered on the way says so instead of showing anything
+  const altered = show(7004, first.replace(/ the (\w+) (?!.* the \w+ )/s, (m, w) => ` the ${w === 'sacred' ? 'golden' : 'sacred'} `)); // the last sentence's adjective
+  // Discord's copy not to hand (a search result, say): read off the screen instead
+  const offScreen = show(7005, first);
+  delete bd.messages[7005];
+  await sleep(150);
+  assert.equal(ordinary.querySelector('.bdd-chaos'), null);
+  assert.equal(quoting.querySelector('.bdd-chaos'), null);
+  altered.querySelector('.bdd-chaos-button').click();
+  assert.equal(altered.querySelector('.bdd-chaos-plain'), null);
+  assert.match(altered.querySelector('.bdd-chaos-note').textContent, /not in any tongue|stamp does not match/);
+  offScreen.querySelector('.bdd-chaos-button').click();
+  assert.equal(offScreen.querySelector('.bdd-chaos-plain').textContent, `the password is swordfish, ${yold} YOLD`);
+
+  // 4. See through: everything on screen is decoded as it appears
+  app.updateSetting('chaos_see_through', true);
+  await sleep(150);
+  const seen = show(7006, bd.sent.find((m) => decode(m, standard).form === 'salad'));
+  await sleep(150);
+  assert.equal(seen.querySelector('.bdd-chaos-button'), null);
+  assert.equal(seen.querySelector('.bdd-chaos-plain').textContent, words(40));
+  // An edited message is read again
+  bd.MessageActions.sendMessage('222', { content: '{chaos} after the edit' });
+  bd.messages[7006].content = bd.sent.at(-1);
+  seen.querySelector('#message-content-7006').textContent = bd.sent.at(-1).replace('-# ', '').replace('\n', '');
+  await sleep(200);
+  assert.equal(seen.querySelector('.bdd-chaos-plain').textContent, 'after the edit');
+  assert.equal(seen.querySelectorAll('.bdd-chaos').length, 1);
+  // ... and one edited back into ordinary words loses its box
+  bd.messages[7006].content = 'never mind';
+  seen.querySelector('#message-content-7006').textContent = 'never mind';
+  await sleep(200);
+  assert.equal(seen.querySelector('.bdd-chaos'), null);
+
+  // 5. A private seed. Stretching it takes a moment, and until the key is there nothing sealed is sent or read.
+  const sentBeforeSeed = bd.sent.length;
+  app.updateSetting('chaos_seed', '  five tons of flax ');
+  bd.MessageActions.sendMessage('222', { content: '{chaos} for the cabal only' });
+  assert.equal(bd.sent.length, sentBeforeSeed, 'not sent under the standard key while the seed is being stretched');
+  assert.ok(bd.toasts.some(([m]) => /still being stretched/.test(m)));
+  for (let i = 0; i < 100 && !/private seed \(ready\)/.test(app.pinealScan()); i++) await sleep(50);
+  assert.match(app.pinealScan(), /written under {6}a private seed \(ready\)/);
+  assert.doesNotMatch(app.pinealScan(), /five tons of flax/, 'the scan never prints the seed');
+  await sleep(300);
+  box.textContent = '';
+  bd.MessageActions.sendMessage('222', { content: '{chaos} for the cabal only' });
+  const sealed = bd.sent.at(-1);
+  assert.equal(bd.sent.length, sentBeforeSeed + 1);
+  // The key is PBKDF2-HMAC-SHA-512 of the seed (trimmed), 523,523 rounds: anyone with the seed and the README can check
+  const cabal = pbkdf2Sync('five tons of flax', 'betterDiscordia Chaos Speak v1 seed', 523523, 32, 'sha512');
+  assert.equal(cabal.toString('hex'), SEED_KEY, 'frozen: the key 0.8.0 made from this seed');
+  assert.deepEqual(decode(sealed, (s) => (s ? cabal : STANDARD_KEY)).text, 'for the cabal only');
+  assert.deepEqual(decode(sealed, standard), { ok: false, reason: 'no_seed', sealed: true }, 'the standard key does not read it');
+  const mine = show(7007, sealed);
+  const older = show(7008, first);
+  await sleep(150);
+  assert.equal(mine.querySelector('.bdd-chaos-plain').textContent, 'for the cabal only');
+  assert.match(mine.querySelector('.bdd-chaos-note').textContent, /· private seed ·/);
+  assert.equal(older.querySelector('.bdd-chaos-plain').textContent, `the password is swordfish, ${yold} YOLD`, 'with a seed set, standard messages still read');
+  // Another seed: sealed messages say so
+  app.updateSetting('chaos_seed', 'a different seed');
+  for (let i = 0; i < 100 && !/private seed \(ready\)/.test(app.pinealScan()); i++) await sleep(50);
+  await sleep(150);
+  assert.equal(mine.querySelector('.bdd-chaos-plain'), null);
+  assert.match(mine.querySelector('.bdd-chaos-note').textContent, /Sealed with a different seed than yours/);
+  // No seed: sealed messages ask for one
+  app.updateSetting('chaos_seed', '');
+  await sleep(150);
+  assert.match(mine.querySelector('.bdd-chaos-note').textContent, /Sealed with a private seed\. Set the same seed/);
+  assert.match(app.pinealScan(), /written under {6}the standard key/);
+
+  // 6. Macros off: {chaos} is ordinary text again, like every other macro, and messages get no button
+  app.updateSetting('composer_macros', false);
+  await sleep(150);
+  bd.MessageActions.sendMessage('222', { content: '{chaos} typed with macros off' });
+  assert.equal(bd.sent.at(-1), '{chaos} typed with macros off');
+  assert.equal(document.querySelectorAll('.bdd-chaos').length, 0);
+  app.updateSetting('composer_macros', true);
+  await sleep(150);
+  assert.ok(document.querySelectorAll('.bdd-chaos').length >= 5);
+
+  // 7. Stop: every box gone, sending as it was
+  plugin.stop();
+  assert.equal(document.querySelectorAll('.bdd-chaos, .bdd-chaos-plain, .bdd-chaos-button').length, 0);
+  assert.equal(bd.MessageActions.sendMessage, bd.originalSend);
+  bd.MessageActions.sendMessage('222', { content: '{chaos} after stop' });
+  assert.equal(bd.sent.at(-1), '{chaos} after stop');
+  assert.deepEqual(errors, ['[betterDiscordia] Chaos Speak: Error: the bureau is closed'], 'the one error is the one this test caused');
 });

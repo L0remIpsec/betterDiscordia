@@ -82,7 +82,9 @@ const ALLOWED = [
     ['DiscordNative', 'MutationObserver', 'addEventListener', 'removeEventListener', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame',
       'console', 'document', 'getComputedStyle', 'innerHeight', 'location', 'matchMedia', 'navigator', 'performance',
       // The three event classes the ODD# button hands text to the message box with. Events go to an element on the page; none of them loads or sends.
-      'InputEvent', 'ClipboardEvent', 'DataTransfer']],
+      'InputEvent', 'ClipboardEvent', 'DataTransfer',
+      // Chaos Speak: random bytes for a nonce, and the browser's own key stretching for a private seed. Arithmetic on this machine; neither loads or sends.
+      'crypto']],
   ['a global', /\b(?:globalThis|window|self)\??\.([A-Za-z_$][\w$]*)/g, ['BdApi', 'location']],
   ['a part of navigator', /\bnavigator\??\.([A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)?)/g, ['clipboard.writeText']],
   ['a part of DiscordNative', /\bDiscordNative\??\.([A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)?)/g, ['clipboard', 'clipboard.copy']],
@@ -238,7 +240,7 @@ const LOADING_ATTRS = new Set(['src', 'srcset', 'href', 'xlink:href', 'action', 
 const TAGS_MADE = new Set(['div', 'span', 'button', 'input', 'label', 'select', 'option', 'textarea', 'fieldset', 'legend']);
 const TAGS_IN_MARKUP = new Set(['svg', 'title', 'circle', 'path', 'g', 'polygon', 'text', 'span']);
 const BDAPI_USED = new Set(['Data', 'Data.load', 'Data.save', 'DOM', 'DOM.addStyle', 'DOM.removeStyle', 'UI', 'UI.showToast', 'Webpack', 'Webpack.getByKeys', 'Webpack.getStore',
-  'Patcher', 'Patcher.before', 'Patcher.unpatchAll', 'ContextMenu', 'ContextMenu.patch', 'ContextMenu.buildItem']);
+  'Patcher', 'Patcher.before', 'Patcher.instead', 'Patcher.unpatchAll', 'ContextMenu', 'ContextMenu.patch', 'ContextMenu.buildItem']);
 const MODULES_ASKED = new Set(['keys:dispatch,subscribe,unsubscribe', 'keys:sendMessage,editMessage', 'keys:ComponentDispatch', 'keys:dispatchToLastSubscribed,emitter',
   'store:UserStore', 'store:MessageStore', 'store:ChannelStore']);
 
@@ -282,7 +284,32 @@ function sandbox(code, { settings = {}, state = { welcomed: true, lookAnnounced:
       getStore: (name) => { seen.modules.add(`store:${name}`); return stores[name] ?? null; },
       getModule: () => { seen.modules.add('getModule'); return null; },
     },
-    Patcher: { before(name, obj, method, cb) { const o = obj[method]; obj[method] = function p(...a) { cb(this, a); return o.apply(this, a); }; patches.push(() => { obj[method] = o; }); }, unpatchAll() { while (patches.length) patches.pop()(); } },
+    Patcher: (() => {
+      // BetterDiscord's order: every "before" patch, then the "instead" patches (the original itself when there are none).
+      const hooks = new Map();
+      const hook = (obj, method) => {
+        if (!hooks.has(obj)) hooks.set(obj, new Map());
+        const mine = hooks.get(obj);
+        if (!mine.has(method)) {
+          const h = { orig: obj[method], before: [], instead: [] };
+          mine.set(method, h);
+          obj[method] = function patched(...args) {
+            for (const cb of h.before) cb(this, args);
+            if (!h.instead.length) return h.orig.apply(this, args);
+            let out;
+            for (const cb of h.instead) out = cb(this, args, h.orig.bind(this));
+            return out;
+          };
+          patches.push(() => { obj[method] = h.orig; mine.delete(method); });
+        }
+        return mine.get(method);
+      };
+      return {
+        before(name, obj, method, cb) { hook(obj, method).before.push(cb); },
+        instead(name, obj, method, cb) { hook(obj, method).instead.push(cb); },
+        unpatchAll() { while (patches.length) patches.pop()(); },
+      };
+    })(),
     ContextMenu: { patch(id, cb) { menus.set(id, cb); return () => menus.delete(id); }, buildItem: (props) => ({ props }) },
     Plugins: { folder: '/nowhere', get: () => null },
     Themes: {},

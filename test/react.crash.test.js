@@ -39,10 +39,32 @@ function fakeBd() {
           ChannelStore: { getChannel: () => ({ guild_id: '111' }) },
         })[name] ?? null,
       },
-      Patcher: {
-        before(name, obj, method, cb) { const o = obj[method]; obj[method] = function p(...a) { cb(this, a); return o.apply(this, a); }; patches.push(() => { obj[method] = o; }); },
-        unpatchAll() { while (patches.length) patches.pop()(); },
-      },
+      Patcher: (() => {
+        // BetterDiscord's order: every "before" patch, then the "instead" patches (the original itself when there are none).
+        const hooks = new Map();
+        const hook = (obj, method) => {
+          if (!hooks.has(obj)) hooks.set(obj, new Map());
+          const mine = hooks.get(obj);
+          if (!mine.has(method)) {
+            const h = { orig: obj[method], before: [], instead: [] };
+            mine.set(method, h);
+            obj[method] = function patched(...args) {
+              for (const cb of h.before) cb(this, args);
+              if (!h.instead.length) return h.orig.apply(this, args);
+              let out;
+              for (const cb of h.instead) out = cb(this, args, h.orig.bind(this));
+              return out;
+            };
+            patches.push(() => { obj[method] = h.orig; mine.delete(method); });
+          }
+          return mine.get(method);
+        };
+        return {
+          before(name, obj, method, cb) { hook(obj, method).before.push(cb); },
+          instead(name, obj, method, cb) { hook(obj, method).instead.push(cb); },
+          unpatchAll() { while (patches.length) patches.pop()(); },
+        };
+      })(),
       ContextMenu: { patch: () => () => {}, buildItem: (p) => p },
     },
   };

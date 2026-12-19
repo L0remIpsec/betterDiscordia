@@ -6,10 +6,10 @@ import { toErisian } from './ddate.js';
 import { formatDdate, DEFAULT_FORMAT } from './format.js';
 import { buildODD } from './odd.js';
 import { observancesOn } from './holydays.js';
-import { POPE_CARD } from '../data/principia.js';
+import { POPE_CARD, PASSAGES } from '../data/principia.js';
 
-export const MACROS = Object.freeze(['ddate', 'yold', 'odd', 'holyday', 'hail', 'd5', 'fnord', 'pope']);
-const PATTERN = /\{(ddate|yold|odd|holyday|hail|d5|fnord|pope)\}/g;
+export const MACROS = Object.freeze(['ddate', 'yold', 'odd', 'holyday', 'hail', 'd5', 'fnord', 'pope', 'quote']);
+const PATTERN = /\{(ddate|yold|odd|holyday|hail|d5|fnord|pope|quote)\}/g;
 export const EXTRA_MACROS = Object.freeze(['d5', 'fnord']);
 
 /**
@@ -48,16 +48,20 @@ export function expandMacros(text, ctx = {}) {
           title: ctx.poeeTitle ?? 'Pope', name: ctx.userName, when: formatDdate(dd, format),
           odd: buildODD({ bureau: ctx.bureau, rank: ctx.rank, date, randomBureau: ctx.randomBureau, dateStyle: ctx.oddDateStyle, orthodoxy, random }),
         });
-        // A quote block only works from the start of a line, so the card gets lines of its own.
-        const lineStart = whole.lastIndexOf('\n', at - 1) + 1;
-        const nextBreak = whole.indexOf('\n', at + _.length);
-        const before = whole.slice(lineStart, at).trim() ? '\n' : '';
-        const after = whole.slice(at + _.length, nextBreak === -1 ? undefined : nextBreak).trim() ? '\n' : '';
-        // Marked so the spaces that held its place on the line can be trimmed once everything is expanded.
-        return `${before}${CARD_START}${card}${CARD_END}${after}`;
+        return ownLines(card, _, at, whole);
       }
+      case 'quote': return ownLines(quoteBlock(PASSAGES[Math.floor(random() * PASSAGES.length) % PASSAGES.length]), _, at, whole);
       default: return _;
     }
+  }
+  /** A quote block only works from the start of a line, so a block gets lines of its own. */
+  function ownLines(block, macro, at, whole) {
+    const lineStart = whole.lastIndexOf('\n', at - 1) + 1;
+    const nextBreak = whole.indexOf('\n', at + macro.length);
+    const before = whole.slice(lineStart, at).trim() ? '\n' : '';
+    const after = whole.slice(at + macro.length, nextBreak === -1 ? undefined : nextBreak).trim() ? '\n' : '';
+    // Marked so the spaces that held its place on the line can be trimmed once everything is expanded.
+    return `${before}${CARD_START}${block}${CARD_END}${after}`;
   }
   const joined = out.join('')
     .replace(/[ \t]+\n\u0001/g, '\n').replace(/\u0001/g, '')
@@ -91,6 +95,14 @@ export function popeCard({ title = 'Pope', name, when, odd }) {
     `> **${bearer}** · ${when}`,
     `> -# ${POPE_CARD.footer} · ${odd}`,
   ].join('\n');
+}
+
+/**
+ * A passage from the Principia as a quote block, with where it is from in small print under it.
+ * The passages mark their line breaks with " / ".
+ */
+export function quoteBlock({ text, source }) {
+  return [...String(text).split(' / ').map((line) => `> ${escapeMd(line)}`), `> -# ${escapeMd(source)}`].join('\n');
 }
 
 /**

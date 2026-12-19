@@ -31,6 +31,16 @@ body.bdd-holyday #app-mount { box-shadow: inset 0 3px 0 var(--bdd-hue); }
 .bdd-odd-button { background: none; border: 0; cursor: pointer; padding: 0 5px; color: var(--interactive-normal, #b5bac1); font: 700 11px/1 monospace; }
 .bdd-odd-button:hover { color: var(--bdd-hue); }
 
+/* 8: Chaos Speak, under a message written in it */
+/* Its edges are the Apple's hue mixed with the text colour: plain gold is all but invisible on the two light Looks. */
+.bdd-chaos { display: block; margin: 5px 0 0; --bdd-chaos-edge: color-mix(in srgb, var(--bdd-hue) 50%, var(--text-default, var(--text-normal, #dbdee1))); }
+/* The box sits beside the message's text, not inside it, so it inherits none of that text's colour: each part
+   names the colour Discord (and whichever Look is on) gives message text, or it is unreadable on some themes. */
+.bdd-chaos-button { display: inline-flex; align-items: center; gap: 5px; height: 23px; padding: 0 10px; background: none; border: 1px solid var(--bdd-chaos-edge); border-radius: 5px; cursor: pointer; color: var(--text-default, var(--text-normal, #dbdee1)); font: 700 11px/1 monospace; }
+.bdd-chaos-button:hover { background: color-mix(in srgb, var(--bdd-hue) 23%, transparent); }
+.bdd-chaos-plain { white-space: pre-wrap; overflow-wrap: anywhere; padding: 5px 10px; border-left: 5px solid var(--bdd-chaos-edge); user-select: text; color: var(--text-default, var(--text-normal, #dbdee1)); font-size: 1rem; line-height: 1.375; }
+.bdd-chaos-note { font-size: 11px; padding: 5px 0 0; user-select: text; color: var(--text-muted, var(--text-subtle, #949ba4)); }
+
 /* 9: Pope Card */
 .bdd-popecard { margin: 10px; padding: 10px; border-radius: 5px; background: #f5f0e1; color: #1a1a1a; text-align: center; font: 11px/1.4 Georgia, serif;
   border: 1px solid #1a1a1a; transform: rotate(-2.3deg); }

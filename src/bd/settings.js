@@ -46,7 +46,15 @@ export const SCHEMA = Object.freeze([
     { id: 'odd_random_bureau', type: 'switch', value: false, name: 'Random bureau on every stamp' },
     { id: 'odd_date_style', type: 'dropdown', value: 'colon', name: 'ODD# date style', options: [{ label: 'Colon (11:03:26)', value: 'colon' }, { label: "Principia's own (15Aft3192)", value: 'erisian' }] },
     { id: 'poee_title', type: 'text', value: 'Pope', name: 'Your title', note: 'Goes before your name on your Pope Card and in {hail}.' },
-    { id: 'composer_macros', type: 'switch', value: true, name: 'Composer macros', note: '{ddate} {yold} {odd} {holyday} {hail} {pope}' },
+    { id: 'composer_macros', type: 'switch', value: true, name: 'Composer macros', note: '{ddate} {yold} {odd} {holyday} {hail} {pope} {quote}, and {chaos} at the start of a message to send it in Chaos Speak.' },
+    { id: 'chaos_see_through', type: 'switch', value: false, name: 'See through Chaos Speak', note: 'Decodes Chaos Speak as it appears. Off: each such message gets a Decode button.' },
+    { id: 'chaos_form', type: 'dropdown', value: 'auto', name: 'Chaos Speak tongue', note: 'Sentences hold about 19 words of yours, word salad about 42, five-letter groups about 164. Twice that with Nitro.', options: [
+      { label: 'The most words that fit', value: 'auto' },
+      { label: 'Sentences only', value: 'sentences' },
+      { label: 'Word salad only', value: 'salad' },
+      { label: 'Five-letter groups only', value: 'fives' },
+    ] },
+    { id: 'chaos_seed', type: 'text', value: '', name: 'Chaos Speak private seed', note: 'Empty: the standard key, which every copy of the plugin has. Filled in: only people who set the same seed can read what you send. It is kept as plain text in BetterDiscord\'s data file.' },
     { id: 'pope_cards', type: 'switch', value: true, name: 'Pope Cards on profiles' },
   ] },
   { id: 'symbols', name: 'Symbols', settings: [

@@ -11,6 +11,7 @@ import { lookById } from '../data/looks.js';
 import { loadSettings, saveSettings, parseHotkey } from './settings.js';
 import { ALL_SURFACES } from './surfaces.js';
 import * as F from './features.js';
+import { chaosSpeak } from './chaos.js';
 import { isActive, FEATURES, INTENSITY_NAMES, FEATURE_COUNT } from '../core/intensity.js';
 import { toErisian } from '../core/ddate.js';
 import { formatDdate, DDATE_TODAY_FORMAT } from '../core/format.js';
@@ -88,8 +89,9 @@ export function createApp(api = globalThis.BdApi, { win = globalThis, now = () =
   app.odd = F.oddTools(app);
   app.apple = F.apple(app);
   app.composer = F.composer(app);
+  app.chaos = chaosSpeak(app);
   const features = {
-    fx, enigma: app.enigma, escalation: F.escalation(app), composer: app.composer, odd: app.odd, apple: app.apple,
+    fx, enigma: app.enigma, escalation: F.escalation(app), composer: app.composer, chaos: app.chaos, odd: app.odd, apple: app.apple,
     keys: F.keys(app), prover: F.prover(app), title: F.title(app), banner: F.banner(app), widget: F.widget(app),
     look: F.look(app),
   };
@@ -109,7 +111,7 @@ export function createApp(api = globalThis.BdApi, { win = globalThis, now = () =
 
   // --- surfaces ----------------------------------------------------------
   app.tongue = createTongue();
-  const surfaces = [...ALL_SURFACES, app.odd.surface, app.tongue];
+  const surfaces = [...ALL_SURFACES, app.odd.surface, app.chaos.surface, app.tongue];
   const wasOn = new Map();
   const surfaceOn = (s) => s.keys.some((k) => app.active(k)) && (s.enabled ? s.enabled(app) : true);
   const scanAll = (root) => {
@@ -129,7 +131,7 @@ export function createApp(api = globalThis.BdApi, { win = globalThis, now = () =
     }
     if (doc.body) scanAll(doc.body);
     env.safe('Effects', () => fx.tick());
-    for (const f of [features.look, features.widget, features.title, features.banner, features.apple]) env.safe('Tick', () => f.tick?.());
+    for (const f of [features.look, features.widget, features.title, features.banner, features.apple, features.chaos]) env.safe('Tick', () => f.tick?.());
   };
   app.rerender = () => { app.renderKey++; app.reconcile(); };
 
@@ -267,6 +269,12 @@ export function createApp(api = globalThis.BdApi, { win = globalThis, now = () =
     lines.push(`  tilt               ${!app.active('enigma_23') ? 'off (feature off, or intensity below 4)' : still ? 'held still: the system asks for reduced motion (Chaos › Respect reduced motion)' : 'on'}`);
     lines.push(`  last fired         ${en.last ? `${Math.round((app.now() - en.last.at) / 60000)} min ago, by ${app.enigma.describe(en.last.reasons)}${en.last.tilted ? '' : ', without the tilt'}` : 'not this session'}`);
     lines.push('  fires on           a 23-word message, one sent at 23:23, or one whose ID ends in 23');
+    lines.push('', 'Chaos Speak:');
+    const cs = app.chaos.status();
+    lines.push(`  {chaos} on send    ${!app.active('composer_macros') ? 'off (composer macros are off, or intensity is below 2)' : cs.sending ? 'on' : 'NO: MessageActions or Patcher.instead missing'}`);
+    lines.push(`  written under      ${cs.key}`);
+    lines.push(`  tongue             ${cs.tongue}`);
+    lines.push(`  randomness         ${cs.randomness ? 'found' : 'MISSING: nothing can be sent'}`);
     lines.push('', 'The Look:');
     const lk = app.active('erisian_look') ? lookById(app.look.current()) : null;
     lines.push(`  ${lk ? `${lk.name} (${lk.season === null ? "St. Tib's" : lk.apostle}), mode "${app.settings.look_mode}"` : 'off'}`);
