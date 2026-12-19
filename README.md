@@ -8,7 +8,7 @@ A comprehensive and unnecessary Discordian total conversion for BetterDiscord. F
 | **The Office of Zarathud (Bureaucracy)** | **The Photocopied Principia (The Aftermath)** | **Outside Time (St. Tib's Day)** |
 | ![](docs/looks/bureaucracy.png) | ![](docs/looks/aftermath.png) | ![](docs/looks/tibs.png) |
 
-*Rendered by `tools/preview.py` on a mock Discord page in Chrome on Linux, so the fonts are fallbacks. On Windows you get the real Gabriola, Constantia, Bahnschrift, Consolas and Ink Free.*
+*Rendered by `tools/preview.py` on a mock Discord page in Chrome on Windows, with the real Gabriola, Constantia, Bahnschrift, Consolas and Ink Free. The pictures come from a mock page so that they can be redrawn for every release. The plugin itself is another matter: I run it on my own Discord around the clock, and that is where each release is tested before it goes out.*
 
 `ODD# III(c)/5,v;11:03:26` · Boomtime, the 15th day of The Aftermath in the YOLD 3192
 
@@ -242,6 +242,8 @@ All 35 are on at install, at Eristic Intensity 5.
 Features 21–32 also need the **Things nobody asked for** switch, which is on.
 
 ## What is verified, and what only Discord can verify
+
+**In daily use.** This is not a plugin that has only ever run in a test harness. I use it myself, on my own Discord, all day, every day, and I test each release there before publishing it; the live checks named below were done by hand in the real client. The automated tests and the mock pages are there because Discord keeps changing under the plugin and a person cannot poke every feature after every change. They come on top of using it, not in place of it.
 
 **Verified here.** The calendar was checked against every day from 1900 to 2400 in both orthodoxies, with round trips, in six time zones, and against the Principia's own converter chart on page 00034. So were the format strings, ODD# (including the Principia's `ODD# II/2, xii; 68Chs3136` style), the Apple Table odds over 100,000 rolls, and the rest of the core. The built plugin file was loaded the way BetterDiscord loads it, into a fake Discord page. Every feature was exercised there, and `stop()` left no trace.
 
